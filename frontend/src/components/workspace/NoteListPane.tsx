@@ -17,6 +17,7 @@ import {
   SearchIcon,
   StarIcon,
   TrashIcon,
+  UploadIcon,
   XIcon,
 } from '../ui/Icons';
 
@@ -27,6 +28,7 @@ interface NoteListPaneProps {
   loading: boolean;
   onSelectNote: (id: number) => void;
   onCreateNote: () => void;
+  onOpenImportHtml: () => void;
   onTogglePin: (note: Note) => void;
   onToggleFavorite: (note: Note) => void;
   onToggleArchive: (note: Note) => void;
@@ -43,6 +45,7 @@ export default function NoteListPane({
   loading,
   onSelectNote,
   onCreateNote,
+  onOpenImportHtml,
   onTogglePin,
   onToggleFavorite,
   onToggleArchive,
@@ -105,6 +108,8 @@ export default function NoteListPane({
         return 'Today';
       case 'all':
         return 'All Notes';
+      case 'html':
+        return 'HTML Files';
       case 'favorites':
         return 'Favorites';
       case 'archived':
@@ -335,6 +340,16 @@ export default function NoteListPane({
                 Empty Trash
               </button>
             )
+          ) : activeView === 'html' ? (
+            <button
+              type="button"
+              onClick={onOpenImportHtml}
+              title="Import HTML Files"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition-colors"
+            >
+              <UploadIcon size={13} />
+              <span>Import</span>
+            </button>
           ) : (
             <button
               type="button"
@@ -359,7 +374,9 @@ export default function NoteListPane({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Filter notes..."
+            placeholder={
+              activeView === 'html' ? 'Filter HTML files...' : 'Filter notes...'
+            }
             className="w-full pl-8 pr-7 py-1.5 text-xs rounded-lg bg-zinc-100/80 dark:bg-[#161922] border border-transparent focus:border-indigo-500/60 focus:bg-white dark:focus:bg-[#0f1117] text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none transition"
           />
           {searchQuery && (
@@ -401,18 +418,20 @@ export default function NoteListPane({
 
         {activeView !== 'trash' && (
           <div className="flex items-center flex-wrap gap-1 pt-0.5">
-            <button
-              type="button"
-              onClick={toggleFilterHasTasks}
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border transition-colors ${
-                filterHasTasks
-                  ? 'bg-indigo-600 text-white border-indigo-600'
-                  : 'border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800'
-              }`}
-            >
-              <CheckSquareIcon size={10} />
-              <span>Tasks</span>
-            </button>
+            {activeView !== 'html' && (
+              <button
+                type="button"
+                onClick={toggleFilterHasTasks}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border transition-colors ${
+                  filterHasTasks
+                    ? 'bg-indigo-600 text-white border-indigo-600'
+                    : 'border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                }`}
+              >
+                <CheckSquareIcon size={10} />
+                <span>Tasks</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={toggleFilterHasReminders}
@@ -437,18 +456,23 @@ export default function NoteListPane({
               <PinIcon size={10} />
               <span>Pinned</span>
             </button>
-            <button
-              type="button"
-              onClick={toggleFilterHtmlOnly}
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border transition-colors ${
-                filterHtmlOnly
-                  ? 'bg-sky-600 text-white border-sky-600'
-                  : 'border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800'
-              }`}
-            >
-              <GlobeIcon size={10} />
-              <span>HTML</span>
-            </button>
+            {(activeView === 'favorites' ||
+              activeView === 'folder' ||
+              activeView === 'tag' ||
+              activeView === 'archived') && (
+              <button
+                type="button"
+                onClick={toggleFilterHtmlOnly}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border transition-colors ${
+                  filterHtmlOnly
+                    ? 'bg-sky-600 text-white border-sky-600'
+                    : 'border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                }`}
+              >
+                <GlobeIcon size={10} />
+                <span>HTML</span>
+              </button>
+            )}
             {hasActiveFilters && (
               <button
                 type="button"
@@ -480,6 +504,8 @@ export default function NoteListPane({
                 ? 'No notes match your search or active filters.'
                 : activeView === 'trash'
                 ? 'Trash is empty.'
+                : activeView === 'html'
+                ? 'No HTML files saved yet.'
                 : 'No notes in this view yet.'}
             </p>
             {hasActiveFilters ? (
@@ -492,7 +518,17 @@ export default function NoteListPane({
               </button>
             ) : (
               activeView !== 'trash' &&
-              !searchQuery && (
+              !searchQuery &&
+              (activeView === 'html' ? (
+                <button
+                  type="button"
+                  onClick={onOpenImportHtml}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium transition-colors"
+                >
+                  <UploadIcon size={13} />
+                  <span>Import HTML Files</span>
+                </button>
+              ) : (
                 <button
                   type="button"
                   onClick={onCreateNote}
@@ -501,7 +537,7 @@ export default function NoteListPane({
                   <PlusIcon size={13} />
                   <span>Create Note</span>
                 </button>
-              )
+              ))
             )}
           </div>
         ) : (
@@ -528,7 +564,7 @@ export default function NoteListPane({
               <div>
                 {pinnedNotes.length > 0 && (
                   <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
-                    Notes
+                    {activeView === 'html' ? 'HTML Files' : 'Notes'}
                   </div>
                 )}
                 <div

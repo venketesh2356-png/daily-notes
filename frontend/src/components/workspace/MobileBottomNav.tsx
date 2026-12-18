@@ -2,8 +2,8 @@ import { useUIStore } from '../../store/uiStore';
 import {
   CalendarIcon,
   FileTextIcon,
+  GlobeIcon,
   PlusIcon,
-  SearchIcon,
   SparklesIcon,
 } from '../ui/Icons';
 
@@ -12,8 +12,7 @@ interface MobileBottomNavProps {
 }
 
 export default function MobileBottomNav({ onCreateNote }: MobileBottomNavProps) {
-  const { activeView, setView, setSelectedNoteId, setCommandPaletteOpen } =
-    useUIStore();
+  const { activeView, setView, setSelectedNoteId } = useUIStore();
 
   const itemClass = (active: boolean) =>
     `flex flex-col items-center justify-center gap-0.5 py-1.5 px-2 rounded-lg text-[10px] font-medium transition-colors ${
@@ -61,21 +60,24 @@ export default function MobileBottomNav({ onCreateNote }: MobileBottomNavProps) 
         type="button"
         onClick={() => {
           setSelectedNoteId(null);
+          setView('html');
+        }}
+        className={itemClass(activeView === 'html')}
+      >
+        <GlobeIcon size={17} />
+        <span>HTML</span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => {
+          setSelectedNoteId(null);
           setView('calendar');
         }}
         className={itemClass(activeView === 'calendar')}
       >
         <CalendarIcon size={17} />
         <span>Calendar</span>
-      </button>
-
-      <button
-        type="button"
-        onClick={() => setCommandPaletteOpen(true)}
-        className={itemClass(false)}
-      >
-        <SearchIcon size={17} />
-        <span>Search</span>
       </button>
     </nav>
   );

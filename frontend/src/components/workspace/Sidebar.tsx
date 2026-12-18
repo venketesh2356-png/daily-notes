@@ -9,6 +9,7 @@ import {
   CalendarIcon,
   ChevronDownIcon,
   FileTextIcon,
+  GlobeIcon,
   InboxIcon,
   LogOutIcon,
   MoonIcon,
@@ -272,6 +273,7 @@ export default function Sidebar({
         <div className="space-y-0.5">
           {renderPrimaryNav('today', 'Today', <SparklesIcon size={14} />, stats?.today)}
           {renderPrimaryNav('all', 'All Notes', <FileTextIcon size={14} />, stats?.all)}
+          {renderPrimaryNav('html', 'HTML Files', <GlobeIcon size={14} />, stats?.html)}
           {renderPrimaryNav('favorites', 'Favorites', <StarIcon size={14} />, stats?.favorites)}
           {renderPrimaryNav('calendar', 'Calendar', <CalendarIcon size={14} />)}
           {renderPrimaryNav('insights', 'Insights', <BarChartIcon size={14} />)}

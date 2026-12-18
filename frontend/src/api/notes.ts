@@ -2,7 +2,8 @@ import client from './client';
 import type { ChecklistItem, Note, NoteStats, SortOption } from '../types';
 
 export interface GetNotesParams {
-  view?: 'all' | 'today' | 'favorites' | 'archived' | 'trash';
+  view?: 'all' | 'today' | 'html' | 'favorites' | 'archived' | 'trash';
+  includeHtml?: boolean;
   folderId?: number | 'unfiled';
   tagId?: number;
   search?: string;
@@ -48,7 +49,13 @@ export const notesApi = {
   },
 
   getNotes: async (params?: GetNotesParams): Promise<Note[]> => {
-    const res = await client.get<Note[]>('/notes', { params });
+    const queryParams = params
+      ? {
+          ...params,
+          includeHtml: params.includeHtml ? '1' : undefined,
+        }
+      : undefined;
+    const res = await client.get<Note[]>('/notes', { params: queryParams });
     return res.data;
   },
 

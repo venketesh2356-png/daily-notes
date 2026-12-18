@@ -8,6 +8,7 @@ import {
   BarChartIcon,
   CalendarIcon,
   FileTextIcon,
+  GlobeIcon,
   GridIcon,
   MaximizeIcon,
   MoonIcon,
@@ -136,6 +137,13 @@ function CommandPaletteDialog({
         label: 'Go to All Notes',
         icon: <FileTextIcon size={14} />,
         onSelect: () => setView('all'),
+      },
+      {
+        id: 'nav-html',
+        section: 'Navigate',
+        label: 'Go to HTML Files',
+        icon: <GlobeIcon size={14} />,
+        onSelect: () => setView('html'),
       },
       {
         id: 'nav-favorites',

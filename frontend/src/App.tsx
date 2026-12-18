@@ -21,7 +21,7 @@ import { useReminderPoller } from './hooks/useReminderPoller';
 import Login from './pages/Login';
 import { useUIStore } from './store/uiStore';
 import type { Folder, Note, Tag, User } from './types';
-import { isChunkedContent } from './utils/htmlImport';
+import { isChunkedContent, isHtmlDocument } from './utils/htmlImport';
 import type { NoteTemplate } from './utils/templates';
 
 export default function App() {
@@ -128,6 +128,7 @@ export default function App() {
       params.search = searchQuery.trim();
     }
     if (activeView === 'today') params.view = 'today';
+    else if (activeView === 'html') params.view = 'html';
     else if (activeView === 'favorites') params.view = 'favorites';
     else if (activeView === 'archived') params.view = 'archived';
     else if (activeView === 'trash') params.view = 'trash';
@@ -151,10 +152,10 @@ export default function App() {
       activeView !== 'insights',
   });
 
-  // Also fetch recent active notes for Command Palette quick search
+  // Also fetch recent active notes (including HTML files) for Command Palette quick search
   const { data: allActiveNotes = [] } = useQuery({
     queryKey: ['notes', 'palette'],
-    queryFn: () => notesApi.getNotes({ view: 'all', limit: 100 }),
+    queryFn: () => notesApi.getNotes({ view: 'all', includeHtml: true, limit: 150 }),
     enabled: isAuthenticated,
   });
 
@@ -227,7 +228,16 @@ export default function App() {
         checklistItems: template?.checklistItems ?? [],
       });
 
-      if (activeView === 'calendar' || activeView === 'archived' || activeView === 'trash') {
+      if (
+        activeView === 'calendar' ||
+        activeView === 'insights' ||
+        activeView === 'html' ||
+        activeView === 'archived' ||
+        activeView === 'trash'
+      ) {
+        setView('all');
+      }
+      if (activeView === 'html') {
         setView('all');
       }
       setSelectedNoteId(created.id);
@@ -352,6 +362,9 @@ export default function App() {
         folderId,
         noteDate: new Date().toISOString(),
       });
+      if (activeView === 'html') {
+        setView('all');
+      }
       setSelectedNoteId(created.id);
       setEditorMode('visual');
       await invalidateWorkspace();
@@ -430,7 +443,21 @@ export default function App() {
       notes.find((n) => n.title.trim().toLowerCase() === targetLower);
 
     if (existing) {
-      if (activeView === 'calendar' || activeView === 'insights') {
+      const targetIsHtml = isHtmlDocument(existing.content);
+      if (targetIsHtml) {
+        if (
+          activeView === 'calendar' ||
+          activeView === 'insights' ||
+          activeView === 'all' ||
+          activeView === 'today'
+        ) {
+          setView('html');
+        }
+      } else if (
+        activeView === 'calendar' ||
+        activeView === 'insights' ||
+        activeView === 'html'
+      ) {
         setView('all');
       }
       setSelectedNoteId(existing.id);
@@ -443,7 +470,14 @@ export default function App() {
         content: `# ${targetTitle}\n\n`,
         noteDate: new Date().toISOString(),
       });
-      if (activeView === 'calendar' || activeView === 'insights') {
+      if (
+        activeView === 'calendar' ||
+        activeView === 'insights' ||
+        activeView === 'html'
+      ) {
+        setView('all');
+      }
+      if (activeView === 'html') {
         setView('all');
       }
       setSelectedNoteId(created.id);
@@ -514,7 +548,7 @@ export default function App() {
       {activeView === 'calendar' && !zenMode ? (
         <CalendarView
           onOpenNote={(note) => {
-            setView('all');
+            setView(isHtmlDocument(note.content) ? 'html' : 'all');
             setSelectedNoteId(note.id);
           }}
           onCreateNoteForDate={(dateIso) => void handleCreateNote(undefined, dateIso)}
@@ -524,7 +558,7 @@ export default function App() {
           folders={folders}
           tags={tags}
           onOpenNote={(note) => {
-            setView('all');
+            setView(isHtmlDocument(note.content) ? 'html' : 'all');
             setSelectedNoteId(note.id);
           }}
         />
@@ -543,6 +577,7 @@ export default function App() {
                 loading={notesLoading}
                 onSelectNote={(id) => setSelectedNoteId(id)}
                 onCreateNote={() => void handleCreateNote()}
+                onOpenImportHtml={() => setImportHtmlOpen(true)}
                 onTogglePin={(note) =>
                   void handleUpdateNote(note.id, { isPinned: !note.isPinned })
                 }
@@ -627,10 +662,10 @@ export default function App() {
         tags={tags}
         onClose={() => setImportHtmlOpen(false)}
         onCreateFolder={handleCreateFolder}
-        onImportComplete={async (firstCreatedId) => {
+        onImportComplete={async (firstCreatedId, mode) => {
           await invalidateWorkspace();
           if (firstCreatedId !== null) {
-            setView('all');
+            setView(mode === 'preserve' ? 'html' : 'all');
             setSelectedNoteId(firstCreatedId);
           }
         }}
@@ -643,7 +678,7 @@ export default function App() {
         onCreateNote={(tpl) => void handleCreateNote(tpl)}
         onOpenImportHtml={() => setImportHtmlOpen(true)}
         onOpenNote={(note) => {
-          setView('all');
+          setView(isHtmlDocument(note.content) ? 'html' : 'all');
           setSelectedNoteId(note.id);
         }}
       />

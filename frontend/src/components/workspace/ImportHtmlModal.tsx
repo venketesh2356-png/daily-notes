@@ -39,7 +39,10 @@ interface ImportHtmlModalProps {
     icon: string;
     color: string;
   }) => Promise<Folder>;
-  onImportComplete: (firstCreatedId: number | null) => Promise<void>;
+  onImportComplete: (
+    firstCreatedId: number | null,
+    mode: 'preserve' | 'convert'
+  ) => Promise<void>;
 }
 
 export default function ImportHtmlModal({
@@ -183,7 +186,7 @@ export default function ImportHtmlModal({
     );
 
     setImporting(false);
-    await onImportComplete(firstCreatedId);
+    await onImportComplete(firstCreatedId, importMode);
 
     if (successCount > 0) {
       toast.success(
@@ -214,7 +217,7 @@ export default function ImportHtmlModal({
               Bulk Import HTML Files
             </h2>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Save dashboards, reports, or web pages directly in Daily Notes (up to{' '}
+              Save dashboards, reports, or web pages directly to your HTML Files tab (up to{' '}
               {formatByteSize(MAX_HTML_BYTES)} per file)
             </p>
           </div>

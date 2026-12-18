@@ -3,6 +3,7 @@ import { json } from "./http";
 const CHUNK_THRESHOLD = 400_000;
 const CHUNK_SIZE = 400_000;
 const HTML_MARKER = "<!--DAILY_NOTES_HTML_DOCUMENT-->";
+const HTML_LIKE = `${HTML_MARKER}%`;
 const CHUNKED_PREFIX = "<!--DAILY_NOTES_CHUNKED:";
 
 function isChunkedPlaceholder(content: string): boolean {
@@ -269,22 +270,24 @@ export async function handleNoteStats(
   const row = await db
     .prepare(
       `SELECT
-        SUM(CASE WHEN "isTrashed" = 0 AND "isArchived" = 0 THEN 1 ELSE 0 END) AS "all",
-        SUM(CASE WHEN "isTrashed" = 0 AND "isArchived" = 0 AND "noteDate" >= ? AND "noteDate" < ? THEN 1 ELSE 0 END) AS "today",
+        SUM(CASE WHEN "isTrashed" = 0 AND "isArchived" = 0 AND "content" NOT LIKE ? THEN 1 ELSE 0 END) AS "all",
+        SUM(CASE WHEN "isTrashed" = 0 AND "isArchived" = 0 AND "content" NOT LIKE ? AND "noteDate" >= ? AND "noteDate" < ? THEN 1 ELSE 0 END) AS "today",
+        SUM(CASE WHEN "isTrashed" = 0 AND "isArchived" = 0 AND "content" LIKE ? THEN 1 ELSE 0 END) AS "html",
         SUM(CASE WHEN "isTrashed" = 0 AND "isArchived" = 0 AND "isFavorite" = 1 THEN 1 ELSE 0 END) AS "favorites",
         SUM(CASE WHEN "isTrashed" = 0 AND "isArchived" = 1 THEN 1 ELSE 0 END) AS "archived",
         SUM(CASE WHEN "isTrashed" = 1 THEN 1 ELSE 0 END) AS "trash",
-        SUM(CASE WHEN "isTrashed" = 0 AND "isArchived" = 0 AND "folderId" IS NULL THEN 1 ELSE 0 END) AS "unfiled"
+        SUM(CASE WHEN "isTrashed" = 0 AND "isArchived" = 0 AND "folderId" IS NULL AND "content" NOT LIKE ? THEN 1 ELSE 0 END) AS "unfiled"
        FROM "Note"
        WHERE "userId" = ?`
     )
-    .bind(start, end, userId)
+    .bind(HTML_LIKE, HTML_LIKE, start, end, HTML_LIKE, HTML_LIKE, userId)
     .first<Record<string, number | null>>();
 
   return json(
     {
       all: Number(row?.all ?? 0),
       today: Number(row?.today ?? 0),
+      html: Number(row?.html ?? 0),
       favorites: Number(row?.favorites ?? 0),
       archived: Number(row?.archived ?? 0),
       trash: Number(row?.trash ?? 0),
@@ -302,6 +305,7 @@ export async function handleListNotes(
   cors: Record<string, string>
 ): Promise<Response> {
   const view = url.searchParams.get("view") || "all";
+  const includeHtml = url.searchParams.get("includeHtml") === "1";
   const search = url.searchParams.get("search");
   const tagId = url.searchParams.get("tagId");
   const folderId = url.searchParams.get("folderId");
@@ -312,6 +316,9 @@ export async function handleListNotes(
   const limit = Math.min(200, Math.max(1, parseInt(url.searchParams.get("limit") || "100", 10) || 100));
   const offset = (page - 1) * limit;
 
+  const isExplicitFolderOrTag =
+    (Boolean(folderId) && folderId !== "unfiled") || Boolean(tagId);
+
   const conditions: string[] = [`n."userId" = ?`];
   const binds: unknown[] = [userId];
 
@@ -319,6 +326,9 @@ export async function handleListNotes(
     conditions.push(`n."isTrashed" = 1`);
   } else if (view === "archived") {
     conditions.push(`n."isTrashed" = 0`, `n."isArchived" = 1`);
+  } else if (view === "html") {
+    conditions.push(`n."isTrashed" = 0`, `n."isArchived" = 0`, `n."content" LIKE ?`);
+    binds.push(HTML_LIKE);
   } else {
     conditions.push(`n."isTrashed" = 0`, `n."isArchived" = 0`);
     if (view === "favorites") {
@@ -327,6 +337,13 @@ export async function handleListNotes(
       const { start, end } = getDayBounds();
       conditions.push(`n."noteDate" >= ?`, `n."noteDate" < ?`);
       binds.push(start, end);
+      if (!includeHtml) {
+        conditions.push(`n."content" NOT LIKE ?`);
+        binds.push(HTML_LIKE);
+      }
+    } else if (!includeHtml && !isExplicitFolderOrTag) {
+      conditions.push(`n."content" NOT LIKE ?`);
+      binds.push(HTML_LIKE);
     }
   }
 

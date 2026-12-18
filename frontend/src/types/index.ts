@@ -77,6 +77,7 @@ export interface Note {
 export interface NoteStats {
   all: number;
   today: number;
+  html: number;
   favorites: number;
   archived: number;
   trash: number;
@@ -88,6 +89,7 @@ export type ThemeMode = 'light' | 'dark';
 export type NavView =
   | 'today'
   | 'all'
+  | 'html'
   | 'favorites'
   | 'folder'
   | 'tag'
