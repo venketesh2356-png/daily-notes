@@ -192,30 +192,43 @@ export default function SettingsModal({
         <div className="p-6 space-y-6">
           {/* Storage & Fair Usage */}
           <section className="p-3.5 rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#0f1117] space-y-2">
-            <div className="flex items-center justify-between text-xs">
+            <div className="flex items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-zinc-700 dark:text-zinc-200">
                 Cloud Storage &amp; Quota
               </span>
-              <span className="font-mono text-[11px] text-zinc-500">
-                {usage
-                  ? `${formatByteSize(usage.usedBytes)} / ${formatByteSize(
-                      usage.maxBytes
-                    )} · ${usage.noteCount}/${usage.maxNotes} items`
-                  : 'Loading...'}
-              </span>
+              {usage?.unlimited ? (
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-[11px] text-zinc-500">
+                    {formatByteSize(usage.usedBytes)} used · {usage.noteCount} items
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400">
+                    Unlimited
+                  </span>
+                </div>
+              ) : (
+                <span className="font-mono text-[11px] text-zinc-500">
+                  {usage
+                    ? `${formatByteSize(usage.usedBytes)} / ${formatByteSize(
+                        usage.maxBytes ?? 52428800
+                      )} · ${usage.noteCount}/${usage.maxNotes ?? 2000} items`
+                    : 'Loading...'}
+                </span>
+              )}
             </div>
-            <div className="h-2 rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-all ${
-                  (usage?.percentUsed ?? 0) > 90
-                    ? 'bg-rose-500'
-                    : (usage?.percentUsed ?? 0) > 75
-                    ? 'bg-amber-500'
-                    : 'bg-indigo-600'
-                }`}
-                style={{ width: `${Math.min(100, usage?.percentUsed ?? 0)}%` }}
-              />
-            </div>
+            {!usage?.unlimited && (
+              <div className="h-2 rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all ${
+                    (usage?.percentUsed ?? 0) > 90
+                      ? 'bg-rose-500'
+                      : (usage?.percentUsed ?? 0) > 75
+                      ? 'bg-amber-500'
+                      : 'bg-indigo-600'
+                  }`}
+                  style={{ width: `${Math.min(100, usage?.percentUsed ?? 0)}%` }}
+                />
+              </div>
+            )}
           </section>
 
           {/* Change Password */}

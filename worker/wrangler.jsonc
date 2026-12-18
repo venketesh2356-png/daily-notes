@@ -20,6 +20,7 @@
     "crons": ["0 * * * *"]
   },
   "vars": {
-    "CORS_ORIGINS": "https://daily-notes-dxf.pages.dev,http://localhost:5173,http://localhost:4173,capacitor://localhost,https://localhost,http://localhost"
+    "CORS_ORIGINS": "https://daily-notes-dxf.pages.dev,http://localhost:5173,http://localhost:4173,capacitor://localhost,https://localhost,http://localhost",
+    "ADMIN_EMAILS": "susantagahir08@gmail.com,venketesh2356@gmail.com"
   }
 }

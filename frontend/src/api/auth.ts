@@ -48,10 +48,11 @@ export interface AuthConfigResponse {
 
 export interface UsageResponse {
   usedBytes: number;
-  maxBytes: number;
+  maxBytes: number | null;
   noteCount: number;
-  maxNotes: number;
+  maxNotes: number | null;
   percentUsed: number;
+  unlimited?: boolean;
 }
 
 export const authApi = {

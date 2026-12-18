@@ -6,9 +6,13 @@ const HTML_MARKER = "<!--DAILY_NOTES_HTML_DOCUMENT-->";
 const HTML_LIKE = `${HTML_MARKER}%`;
 const CHUNKED_PREFIX = "<!--DAILY_NOTES_CHUNKED:";
 export const MAX_USER_STORAGE_BYTES = 50 * 1024 * 1024;
-export const MAX_USER_NOTES = 500;
+export const MAX_USER_NOTES = 2000;
 
-export async function getUserUsage(db: D1Database, userId: number) {
+export async function getUserUsage(
+  db: D1Database,
+  userId: number,
+  unlimited = false
+) {
   const [noteStats, chunkStats, modStats] = await Promise.all([
     db
       .prepare(
@@ -41,17 +45,20 @@ export async function getUserUsage(db: D1Database, userId: number) {
     Number(noteStats?.inlineBytes ?? 0) +
     Number(chunkStats?.chunkBytes ?? 0) +
     Number(modStats?.modBytes ?? 0);
-  const percentUsed = Math.min(
-    100,
-    Math.round((usedBytes / MAX_USER_STORAGE_BYTES) * 1000) / 10
-  );
+  const percentUsed = unlimited
+    ? 0
+    : Math.min(
+        100,
+        Math.round((usedBytes / MAX_USER_STORAGE_BYTES) * 1000) / 10
+      );
 
   return {
     usedBytes,
-    maxBytes: MAX_USER_STORAGE_BYTES,
+    maxBytes: unlimited ? null : MAX_USER_STORAGE_BYTES,
     noteCount,
-    maxNotes: MAX_USER_NOTES,
+    maxNotes: unlimited ? null : MAX_USER_NOTES,
     percentUsed,
+    unlimited,
   };
 }
 
@@ -488,7 +495,8 @@ export async function handleCreateNote(
   db: D1Database,
   userId: number,
   body: Record<string, unknown>,
-  cors: Record<string, string>
+  cors: Record<string, string>,
+  unlimited = false
 ): Promise<Response> {
   const title =
     typeof body.title === "string" && body.title.trim()
@@ -518,26 +526,28 @@ export async function handleCreateNote(
     }
   }
 
-  const usage = await getUserUsage(db, userId);
-  if (usage.noteCount >= MAX_USER_NOTES) {
-    return json(
-      {
-        error:
-          "Account note limit reached (max 500 notes). Empty Trash or delete old notes to continue.",
-      },
-      403,
-      cors
-    );
-  }
-  if (usage.usedBytes + content.length > MAX_USER_STORAGE_BYTES) {
-    return json(
-      {
-        error:
-          "Storage quota exceeded (50 MB free limit). Delete large HTML files or empty Trash to free space.",
-      },
-      413,
-      cors
-    );
+  if (!unlimited) {
+    const usage = await getUserUsage(db, userId, false);
+    if (usage.noteCount >= MAX_USER_NOTES) {
+      return json(
+        {
+          error:
+            "Account note limit reached (max 2,000 notes). Empty Trash or delete old notes to continue.",
+        },
+        403,
+        cors
+      );
+    }
+    if (usage.usedBytes + content.length > MAX_USER_STORAGE_BYTES) {
+      return json(
+        {
+          error:
+            "Storage quota exceeded (50 MB free limit). Delete large HTML files or empty Trash to free space.",
+        },
+        413,
+        cors
+      );
+    }
   }
 
   const now = new Date().toISOString();
@@ -615,7 +625,8 @@ export async function handleUpdateNote(
   userId: number,
   noteId: number,
   body: Record<string, unknown>,
-  cors: Record<string, string>
+  cors: Record<string, string>,
+  unlimited = false
 ): Promise<Response> {
   const existing = await db
     .prepare(`SELECT * FROM "Note" WHERE "id" = ? AND "userId" = ?`)
@@ -654,8 +665,8 @@ export async function handleUpdateNote(
       existingBytes = Number(chunkRow?.bytes ?? 0);
     }
     const delta = Math.max(0, body.content.length - existingBytes);
-    if (delta > 0) {
-      const usage = await getUserUsage(db, userId);
+    if (!unlimited && delta > 0) {
+      const usage = await getUserUsage(db, userId, false);
       if (usage.usedBytes + delta > MAX_USER_STORAGE_BYTES) {
         return json(
           {
@@ -775,7 +786,8 @@ export async function handleDuplicateNote(
   db: D1Database,
   userId: number,
   noteId: number,
-  cors: Record<string, string>
+  cors: Record<string, string>,
+  unlimited = false
 ): Promise<Response> {
   const source = await getHydratedNoteById(db, userId, noteId);
   if (!source) {
@@ -800,7 +812,8 @@ export async function handleDuplicateNote(
         completed: c.completed,
       })),
     },
-    cors
+    cors,
+    unlimited
   );
 }
 

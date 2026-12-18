@@ -4,6 +4,7 @@ export interface WorkerEnv extends Cloudflare.Env {
   JWT_SECRET?: string;
   PUBLIC_SIGNUP_ENABLED?: string;
   INVITE_CODE?: string;
+  ADMIN_EMAILS?: string;
   R2_ACCOUNT_ID?: string;
   R2_ACCESS_KEY_ID?: string;
   R2_SECRET_ACCESS_KEY?: string;
@@ -11,6 +12,14 @@ export interface WorkerEnv extends Cloudflare.Env {
   R2_PUBLIC_URL?: string;
   S3_ENDPOINT?: string;
   S3_REGION?: string;
+}
+
+export function isAdminEmail(email: string, env: WorkerEnv): boolean {
+  const list = (env.ADMIN_EMAILS || "")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  return list.includes(email.trim().toLowerCase());
 }
 
 export function getClientIp(request: Request): string {

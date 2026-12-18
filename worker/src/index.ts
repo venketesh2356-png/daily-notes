@@ -8,6 +8,7 @@ import {
 import {
   buildCorsHeaders,
   getClientIp,
+  isAdminEmail,
   json,
   parseJsonBody,
   requireAuth,
@@ -397,6 +398,7 @@ export default {
         return json({ error: "Unauthorized" }, 401, cors);
       }
       const userId = auth.userId;
+      const isAdmin = isAdminEmail(auth.email, env);
 
       // Auth: verify / password / account / export
       if (method === "GET" && path === "/api/auth/verify") {
@@ -513,7 +515,7 @@ export default {
       }
 
       if (method === "GET" && path === "/api/auth/usage") {
-        return json(await getUserUsage(env.DB, userId), 200, cors);
+        return json(await getUserUsage(env.DB, userId, isAdmin), 200, cors);
       }
 
       if (method === "GET" && path === "/api/auth/export") {
@@ -577,7 +579,7 @@ export default {
         if (method === "GET") return handleListNotes(env.DB, userId, url, cors);
         if (method === "POST") {
           const body = await parseJsonBody(request);
-          return handleCreateNote(env.DB, userId, body, cors);
+          return handleCreateNote(env.DB, userId, body, cors, isAdmin);
         }
       }
 
@@ -585,7 +587,7 @@ export default {
       if (noteActionMatch && method === "POST") {
         const noteId = parseInt(noteActionMatch[1], 10);
         const action = noteActionMatch[2];
-        if (action === "duplicate") return handleDuplicateNote(env.DB, userId, noteId, cors);
+        if (action === "duplicate") return handleDuplicateNote(env.DB, userId, noteId, cors, isAdmin);
         if (action === "trash") return handleTrashNote(env.DB, userId, noteId, cors);
         if (action === "restore") return handleRestoreNote(env.DB, userId, noteId, cors);
       }
@@ -601,7 +603,7 @@ export default {
         }
         if (method === "PATCH") {
           const body = await parseJsonBody(request);
-          return handleUpdateNote(env.DB, userId, noteId, body, cors);
+          return handleUpdateNote(env.DB, userId, noteId, body, cors, isAdmin);
         }
         if (method === "DELETE") {
           return handleDeleteNote(env.DB, userId, noteId, cors);
@@ -1061,13 +1063,15 @@ export default {
               cors
             );
           }
-          const usage = await getUserUsage(env.DB, userId);
-          if (usage.usedBytes + serialized.length > MAX_USER_STORAGE_BYTES) {
-            return json(
-              { error: "Storage quota exceeded (50 MB free limit)" },
-              413,
-              cors
-            );
+          if (!isAdmin) {
+            const usage = await getUserUsage(env.DB, userId, false);
+            if (usage.usedBytes + serialized.length > MAX_USER_STORAGE_BYTES) {
+              return json(
+                { error: "Storage quota exceeded (50 MB free limit)" },
+                413,
+                cors
+              );
+            }
           }
           const now = new Date().toISOString();
           await env.DB.prepare(
