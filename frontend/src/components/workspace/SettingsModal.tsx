@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
-import { authApi } from '../../api/auth';
+import { authApi, downloadRecoveryKeyFile } from '../../api/auth';
 import type { User } from '../../types';
 import { formatByteSize } from '../../utils/htmlImport';
 import {
+  CheckIcon,
+  CopyIcon,
   DownloadIcon,
   KeyIcon,
   ShieldIcon,
@@ -32,13 +34,25 @@ export default function SettingsModal({
 
   const [exporting, setExporting] = useState(false);
 
+  const queryClient = useQueryClient();
   const [deletePassword, setDeletePassword] = useState('');
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
+  const [recoveryPw, setRecoveryPw] = useState('');
+  const [generatingKey, setGeneratingKey] = useState(false);
+  const [revealedKey, setRevealedKey] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState(false);
+
   const { data: usage } = useQuery({
     queryKey: ['auth', 'usage'],
     queryFn: () => authApi.getUsage(),
+    enabled: open,
+  });
+
+  const { data: recoveryStatus } = useQuery({
+    queryKey: ['auth', 'recovery-key'],
+    queryFn: () => authApi.getRecoveryKeyStatus(),
     enabled: open,
   });
 
@@ -110,6 +124,27 @@ export default function SettingsModal({
       toast.error(msg);
     } finally {
       setDeleting(false);
+    }
+  };
+
+  const handleRegenerateRecoveryKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!recoveryPw) return;
+    setGeneratingKey(true);
+    try {
+      const res = await authApi.regenerateRecoveryKey(recoveryPw);
+      setRevealedKey(res.recoveryKey);
+      setCopiedKey(false);
+      setRecoveryPw('');
+      await queryClient.invalidateQueries({ queryKey: ['auth', 'recovery-key'] });
+      toast.success('New Recovery Key generated — save it safely');
+    } catch (err: unknown) {
+      const msg =
+        (err as { response?: { data?: { error?: string } } })?.response?.data
+          ?.error || 'Failed to generate recovery key';
+      toast.error(msg);
+    } finally {
+      setGeneratingKey(false);
     }
   };
 
@@ -209,6 +244,82 @@ export default function SettingsModal({
                 className="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium disabled:opacity-50"
               >
                 {savingPassword ? 'Updating...' : 'Update Password'}
+              </button>
+            </form>
+          </section>
+
+          {/* Personal Recovery Key */}
+          <section className="pt-5 border-t border-zinc-200/80 dark:border-zinc-800 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                <KeyIcon size={13} />
+                <span>Password Recovery Key</span>
+              </div>
+              <span
+                className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${
+                  recoveryStatus?.configured
+                    ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400'
+                    : 'bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400'
+                }`}
+              >
+                {recoveryStatus?.configured
+                  ? `Active · ${new Date(recoveryStatus.createdAt!).toLocaleDateString()}`
+                  : 'Not Set Yet'}
+              </span>
+            </div>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              Reset a forgotten password anytime using your private Recovery Key — zero email limits or lockouts.
+            </p>
+
+            {revealedKey && (
+              <div className="p-3 rounded-xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/40 dark:bg-indigo-950/20 space-y-2.5">
+                <div className="text-center font-mono text-sm font-bold text-indigo-600 dark:text-indigo-400 select-all">
+                  {revealedKey}
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(revealedKey);
+                      setCopiedKey(true);
+                      toast.success('Copied Recovery Key');
+                    }}
+                    className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#0f1117] text-xs font-medium"
+                  >
+                    {copiedKey ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
+                    <span>{copiedKey ? 'Copied!' : 'Copy'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => downloadRecoveryKeyFile(user.email, revealedKey)}
+                    className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#0f1117] text-xs font-medium"
+                  >
+                    <DownloadIcon size={12} />
+                    <span>Download .txt</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <form onSubmit={handleRegenerateRecoveryKey} className="flex flex-wrap gap-2">
+              <input
+                type="password"
+                value={recoveryPw}
+                onChange={(e) => setRecoveryPw(e.target.value)}
+                required
+                placeholder="Confirm password to generate/rotate key"
+                className="flex-1 min-w-[180px] px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700/80 bg-zinc-50/50 dark:bg-[#0f1117] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-indigo-500"
+              />
+              <button
+                type="submit"
+                disabled={generatingKey}
+                className="px-3.5 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-medium text-zinc-800 dark:text-zinc-100 disabled:opacity-50"
+              >
+                {generatingKey
+                  ? 'Generating...'
+                  : recoveryStatus?.configured
+                  ? 'Rotate Key'
+                  : 'Generate Key'}
               </button>
             </form>
           </section>

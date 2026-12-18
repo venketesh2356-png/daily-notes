@@ -4,6 +4,35 @@ import type { User } from '../types';
 interface AuthResponse {
   user: User;
   token: string;
+  recoveryKey?: string;
+}
+
+export interface RecoveryKeyStatusResponse {
+  configured: boolean;
+  createdAt: string | null;
+}
+
+export function downloadRecoveryKeyFile(email: string, key: string): void {
+  const text = [
+    'Daily Notes — Personal Recovery Key',
+    '===================================',
+    `Account: ${email}`,
+    `Recovery Key: ${key}`,
+    `Saved At: ${new Date().toISOString()}`,
+    '',
+    'Keep this key somewhere safe (e.g. password manager or printed copy).',
+    'Use it on the Sign In -> "Forgot password?" screen to reset your password.',
+    'Note: resetting your password automatically rotates to a new Recovery Key.',
+  ].join('\n');
+  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'daily-notes-recovery-key.txt';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
 
 interface VerifyResponse {
@@ -67,6 +96,33 @@ export const authApi = {
       currentPassword,
       newPassword,
     });
+    return res.data;
+  },
+
+  getRecoveryKeyStatus: async (): Promise<RecoveryKeyStatusResponse> => {
+    const res = await client.get<RecoveryKeyStatusResponse>('/auth/recovery-key');
+    return res.data;
+  },
+
+  regenerateRecoveryKey: async (
+    password: string
+  ): Promise<{ recoveryKey: string; createdAt: string }> => {
+    const res = await client.post<{ recoveryKey: string; createdAt: string }>(
+      '/auth/recovery-key/regenerate',
+      { password }
+    );
+    return res.data;
+  },
+
+  resetWithRecoveryKey: async (
+    email: string,
+    recoveryKey: string,
+    newPassword: string
+  ): Promise<{ reset: boolean; recoveryKey: string }> => {
+    const res = await client.post<{ reset: boolean; recoveryKey: string }>(
+      '/auth/reset-with-recovery-key',
+      { email, recoveryKey, newPassword }
+    );
     return res.data;
   },
 

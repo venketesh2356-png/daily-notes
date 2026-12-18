@@ -76,6 +76,22 @@ function sanitizeFilename(name: string): string {
   );
 }
 
+const RECOVERY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function generateRecoveryKey(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  let raw = "";
+  for (let i = 0; i < 16; i++) {
+    raw += RECOVERY_ALPHABET[bytes[i] % RECOVERY_ALPHABET.length];
+  }
+  return `DN-${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8, 12)}-${raw.slice(12, 16)}`;
+}
+
+function normalizeRecoveryKey(input: string): string {
+  return input.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
 async function checkRateLimit(
   db: D1Database,
   key: string,
@@ -220,8 +236,16 @@ export default {
           .run();
 
         const userId = Number(insert.meta.last_row_id);
+        const recoveryKey = generateRecoveryKey();
+        const recoveryHash = await hashPassword(normalizeRecoveryKey(recoveryKey));
+        await env.DB.prepare(
+          `INSERT INTO "RecoveryKey" ("userId", "keyHash", "createdAt") VALUES (?, ?, ?)`
+        )
+          .bind(userId, recoveryHash, now)
+          .run();
+
         const token = await signJwt({ userId, email }, getJwtSecret(env));
-        return json({ user: { id: userId, email }, token }, 201, cors);
+        return json({ user: { id: userId, email }, token, recoveryKey }, 201, cors);
       }
 
       if (method === "POST" && path === "/api/auth/login") {
@@ -262,6 +286,109 @@ export default {
           getJwtSecret(env)
         );
         return json({ user: { id: user.id, email: user.email }, token }, 200, cors);
+      }
+
+      if (method === "POST" && path === "/api/auth/reset-with-recovery-key") {
+        const ipRl = await checkRateLimit(
+          env.DB,
+          `reset-ip:${getClientIp(request)}`,
+          5,
+          15 * 60 * 1000
+        );
+        if (!ipRl.allowed) {
+          return json(
+            { error: "Too many reset attempts. Please wait a few minutes." },
+            429,
+            { ...cors, "Retry-After": String(ipRl.retryAfterSec) }
+          );
+        }
+
+        const body = await parseJsonBody<{
+          email?: string;
+          recoveryKey?: string;
+          newPassword?: string;
+        }>(request);
+        const email =
+          typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+        const normalizedKey =
+          typeof body.recoveryKey === "string"
+            ? normalizeRecoveryKey(body.recoveryKey)
+            : "";
+        const newPassword =
+          typeof body.newPassword === "string" ? body.newPassword : "";
+
+        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          return json({ error: "Please enter a valid email address" }, 400, cors);
+        }
+        if (normalizedKey.length < 12) {
+          return json({ error: "Please enter your valid Recovery Key" }, 400, cors);
+        }
+        if (newPassword.length < 6) {
+          return json(
+            { error: "New password must be at least 6 characters" },
+            400,
+            cors
+          );
+        }
+
+        const emailRl = await checkRateLimit(
+          env.DB,
+          `reset-email:${email}`,
+          5,
+          15 * 60 * 1000
+        );
+        if (!emailRl.allowed) {
+          return json(
+            { error: "Too many reset attempts for this email. Try again later." },
+            429,
+            { ...cors, "Retry-After": String(emailRl.retryAfterSec) }
+          );
+        }
+
+        const user = await env.DB.prepare(
+          `SELECT "id" FROM "User" WHERE "email" = ?`
+        )
+          .bind(email)
+          .first<{ id: number }>();
+        const rec = user
+          ? await env.DB.prepare(
+              `SELECT "keyHash" FROM "RecoveryKey" WHERE "userId" = ?`
+            )
+              .bind(user.id)
+              .first<{ keyHash: string }>()
+          : null;
+
+        if (
+          !user ||
+          !rec ||
+          !(await verifyPassword(normalizedKey, rec.keyHash))
+        ) {
+          return json(
+            { error: "Invalid email or recovery key" },
+            401,
+            cors
+          );
+        }
+
+        const nextPasswordHash = await hashPassword(newPassword);
+        const nextRecoveryKey = generateRecoveryKey();
+        const nextKeyHash = await hashPassword(
+          normalizeRecoveryKey(nextRecoveryKey)
+        );
+        const now = new Date().toISOString();
+
+        await Promise.all([
+          env.DB.prepare(`UPDATE "User" SET "password" = ? WHERE "id" = ?`)
+            .bind(nextPasswordHash, user.id)
+            .run(),
+          env.DB.prepare(
+            `UPDATE "RecoveryKey" SET "keyHash" = ?, "createdAt" = ? WHERE "userId" = ?`
+          )
+            .bind(nextKeyHash, now, user.id)
+            .run(),
+        ]);
+
+        return json({ reset: true, recoveryKey: nextRecoveryKey }, 200, cors);
       }
 
       // All routes below require JWT auth
@@ -316,6 +443,51 @@ export default {
           .bind(hashed, userId)
           .run();
         return json({ updated: true }, 200, cors);
+      }
+
+      if (method === "GET" && path === "/api/auth/recovery-key") {
+        const rec = await env.DB.prepare(
+          `SELECT "createdAt" FROM "RecoveryKey" WHERE "userId" = ?`
+        )
+          .bind(userId)
+          .first<{ createdAt: string }>();
+        return json(
+          { configured: Boolean(rec), createdAt: rec?.createdAt ?? null },
+          200,
+          cors
+        );
+      }
+
+      if (method === "POST" && path === "/api/auth/recovery-key/regenerate") {
+        const body = await parseJsonBody<{ password?: string }>(request);
+        const password = typeof body.password === "string" ? body.password : "";
+        if (!password) {
+          return json({ error: "Password confirmation is required" }, 400, cors);
+        }
+
+        const user = await env.DB.prepare(
+          `SELECT "id", "password" FROM "User" WHERE "id" = ?`
+        )
+          .bind(userId)
+          .first<{ id: number; password: string }>();
+        if (!user || !(await verifyPassword(password, user.password))) {
+          return json({ error: "Incorrect password" }, 401, cors);
+        }
+
+        const recoveryKey = generateRecoveryKey();
+        const keyHash = await hashPassword(normalizeRecoveryKey(recoveryKey));
+        const now = new Date().toISOString();
+        await env.DB.prepare(
+          `INSERT INTO "RecoveryKey" ("userId", "keyHash", "createdAt")
+           VALUES (?, ?, ?)
+           ON CONFLICT("userId") DO UPDATE SET
+             "keyHash" = excluded."keyHash",
+             "createdAt" = excluded."createdAt"`
+        )
+          .bind(userId, keyHash, now)
+          .run();
+
+        return json({ recoveryKey, createdAt: now }, 200, cors);
       }
 
       if (method === "DELETE" && path === "/api/auth/account") {
