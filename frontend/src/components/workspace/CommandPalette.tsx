@@ -15,6 +15,7 @@ import {
   HeadphonesIcon,
   HomeIcon,
   KanbanIcon,
+  LogOutIcon,
   MaximizeIcon,
   MoonIcon,
   PenToolIcon,
@@ -44,6 +45,7 @@ interface CommandPaletteProps {
   tags: Tag[];
   onCreateNote: (template?: NoteTemplate) => void;
   onOpenImportHtml: () => void;
+  onLogout: () => void;
   onOpenNote: (note: Note) => void;
 }
 
@@ -53,6 +55,7 @@ function CommandPaletteDialog({
   tags,
   onCreateNote,
   onOpenImportHtml,
+  onLogout,
   onOpenNote,
   onClose,
 }: CommandPaletteProps & { onClose: () => void }) {
@@ -138,6 +141,14 @@ function CommandPaletteDialog({
         hint: 'Ambient Audio',
         icon: <HeadphonesIcon size={14} />,
         onSelect: () => ambientAudio.toggle(),
+      },
+      {
+        id: 'act-logout',
+        section: 'Actions',
+        label: 'Sign Out',
+        hint: 'Account',
+        icon: <LogOutIcon size={14} />,
+        onSelect: () => onLogout(),
       },
       {
         id: 'nav-hub',
@@ -286,6 +297,7 @@ function CommandPaletteDialog({
     listLayout,
     onCreateNote,
     onOpenImportHtml,
+    onLogout,
     onOpenNote,
     setView,
     toggleTheme,

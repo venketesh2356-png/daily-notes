@@ -552,27 +552,28 @@ export default function Sidebar({
       <div className="p-2.5 border-t border-zinc-200/70 dark:border-zinc-800/70 space-y-0.5 shrink-0">
         {renderPrimaryNav('archived', 'Archive', <ArchiveIcon size={14} />, stats?.archived)}
         {renderPrimaryNav('trash', 'Trash', <TrashIcon size={14} />, stats?.trash)}
-        <div className="flex items-center gap-1 pt-0.5">
-          <button
-            type="button"
-            onClick={() => {
-              setMobileSidebarOpen(false);
-              onOpenSettings();
-            }}
-            className="flex-1 flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[13px] text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/50 dark:hover:bg-zinc-800/60 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors"
-          >
-            <SettingsIcon size={14} />
-            <span>Settings</span>
-          </button>
-          <button
-            type="button"
-            onClick={onLogout}
-            title="Sign Out"
-            className="p-1.5 rounded-lg text-zinc-500 dark:text-zinc-400 hover:bg-zinc-200/50 dark:hover:bg-zinc-800/60 hover:text-rose-600 dark:hover:text-rose-400 transition-colors"
-          >
-            <LogOutIcon size={14} />
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setMobileSidebarOpen(false);
+            onOpenSettings();
+          }}
+          className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[13px] text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/50 dark:hover:bg-zinc-800/60 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors"
+        >
+          <SettingsIcon size={14} />
+          <span>Settings</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setMobileSidebarOpen(false);
+            onLogout();
+          }}
+          className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[13px] text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
+        >
+          <LogOutIcon size={14} />
+          <span>Sign Out</span>
+        </button>
       </div>
     </aside>
   );

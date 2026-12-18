@@ -19,12 +19,14 @@ import {
   GlobeIcon,
   HeadphonesIcon,
   KanbanIcon,
+  LogOutIcon,
   PanelLeftIcon,
   PauseIcon,
   PenToolIcon,
   PlayIcon,
   PlusIcon,
   SearchIcon,
+  SettingsIcon,
   SparklesIcon,
   UploadIcon,
   WrenchIcon,
@@ -38,6 +40,8 @@ interface CommandHubViewProps {
   onOpenNote: (note: Note) => void;
   onCreateNote: () => void;
   onOpenImportHtml: () => void;
+  onOpenSettings: () => void;
+  onLogout: () => void;
   onSaveToNote: (title: string, content: string, icon?: string) => Promise<void>;
 }
 
@@ -55,6 +59,8 @@ export default function CommandHubView({
   onOpenNote,
   onCreateNote,
   onOpenImportHtml,
+  onOpenSettings,
+  onLogout,
   onSaveToNote,
 }: CommandHubViewProps) {
   const {
@@ -203,18 +209,37 @@ export default function CommandHubView({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setCommandPaletteOpen(true)}
-          className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0f1117] text-xs text-zinc-500 dark:text-zinc-400 hover:border-indigo-400 transition-colors"
-        >
-          <SearchIcon size={13} />
-          <span className="hidden sm:inline">Search workspace or launch tool...</span>
-          <span className="sm:hidden">Search</span>
-          <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800">
-            ⌘K
-          </kbd>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setCommandPaletteOpen(true)}
+            className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0f1117] text-xs text-zinc-500 dark:text-zinc-400 hover:border-indigo-400 transition-colors"
+          >
+            <SearchIcon size={13} />
+            <span className="hidden sm:inline">Search workspace or launch tool...</span>
+            <span className="sm:hidden">Search</span>
+            <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800">
+              ⌘K
+            </kbd>
+          </button>
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            title="Settings"
+            className="p-1.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0f1117] text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors"
+          >
+            <SettingsIcon size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={onLogout}
+            title="Sign Out"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0f1117] text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
+          >
+            <LogOutIcon size={13} />
+            <span className="hidden sm:inline">Sign Out</span>
+          </button>
+        </div>
       </header>
 
       <div className="max-w-6xl mx-auto p-4 sm:p-6 space-y-6">

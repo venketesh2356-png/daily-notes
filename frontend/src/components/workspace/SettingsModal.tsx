@@ -9,6 +9,7 @@ import {
   CopyIcon,
   DownloadIcon,
   KeyIcon,
+  LogOutIcon,
   ShieldIcon,
   TrashIcon,
   XIcon,
@@ -18,6 +19,7 @@ interface SettingsModalProps {
   open: boolean;
   user: User;
   onClose: () => void;
+  onLogout: () => void;
   onAccountDeleted: () => void;
 }
 
@@ -25,6 +27,7 @@ export default function SettingsModal({
   open,
   user,
   onClose,
+  onLogout,
   onAccountDeleted,
 }: SettingsModalProps) {
   const [currentPassword, setCurrentPassword] = useState('');
@@ -164,13 +167,26 @@ export default function SettingsModal({
             </h2>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">{user.email}</p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800"
-          >
-            <XIcon size={16} />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onLogout();
+              }}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
+            >
+              <LogOutIcon size={13} />
+              <span>Sign Out</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            >
+              <XIcon size={16} />
+            </button>
+          </div>
         </div>
 
         <div className="p-6 space-y-6">

@@ -585,6 +585,8 @@ export default function App() {
           }}
           onCreateNote={() => void handleCreateNote()}
           onOpenImportHtml={() => setImportHtmlOpen(true)}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onLogout={handleLogout}
           onSaveToNote={handleSaveToolToNote}
         />
       ) : activeView === 'board' && !zenMode ? (
@@ -699,6 +701,7 @@ export default function App() {
         open={settingsOpen}
         user={user}
         onClose={() => setSettingsOpen(false)}
+        onLogout={handleLogout}
         onAccountDeleted={() => {
           setSettingsOpen(false);
           handleLogout();
@@ -726,6 +729,7 @@ export default function App() {
         tags={tags}
         onCreateNote={(tpl) => void handleCreateNote(tpl)}
         onOpenImportHtml={() => setImportHtmlOpen(true)}
+        onLogout={handleLogout}
         onOpenNote={(note) => {
           setView(isHtmlDocument(note.content) ? 'html' : 'all');
           setSelectedNoteId(note.id);
