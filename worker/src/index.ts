@@ -733,6 +733,60 @@ export default {
         return json(presigned, 200, cors);
       }
 
+      // Workspace OS cloud-synced modules
+      const wsMatch = path.match(/^\/api\/workspace\/([a-z0-9_-]{1,40})$/);
+      if (wsMatch) {
+        const moduleKey = wsMatch[1];
+        if (method === "GET") {
+          const row = await env.DB.prepare(
+            `SELECT "data", "updatedAt" FROM "WorkspaceModule" WHERE "userId" = ? AND "moduleKey" = ?`
+          )
+            .bind(userId, moduleKey)
+            .first<{ data: string; updatedAt: string }>();
+          if (!row) {
+            return json({ key: moduleKey, data: null, updatedAt: null }, 200, cors);
+          }
+          let parsed: unknown = null;
+          try {
+            parsed = JSON.parse(row.data);
+          } catch {
+            parsed = null;
+          }
+          return json(
+            { key: moduleKey, data: parsed, updatedAt: row.updatedAt },
+            200,
+            cors
+          );
+        }
+        if (method === "PUT") {
+          const body = await parseJsonBody<{ data?: unknown }>(request);
+          const payload = body.data ?? null;
+          const serialized = JSON.stringify(payload);
+          if (serialized.length > 350_000) {
+            return json(
+              { error: "Module data too large (max 350 KB)" },
+              413,
+              cors
+            );
+          }
+          const now = new Date().toISOString();
+          await env.DB.prepare(
+            `INSERT INTO "WorkspaceModule" ("userId", "moduleKey", "data", "updatedAt")
+             VALUES (?, ?, ?, ?)
+             ON CONFLICT("userId", "moduleKey") DO UPDATE SET
+               "data" = excluded."data",
+               "updatedAt" = excluded."updatedAt"`
+          )
+            .bind(userId, moduleKey, serialized, now)
+            .run();
+          return json(
+            { key: moduleKey, data: payload, updatedAt: now },
+            200,
+            cors
+          );
+        }
+      }
+
       return json({ error: "Not found" }, 404, cors);
     } catch (err) {
       if (err instanceof Error && err.message === "PAYLOAD_TOO_LARGE") {

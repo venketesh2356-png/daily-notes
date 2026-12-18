@@ -7,7 +7,10 @@ import { notesApi } from './api/notes';
 import type { GetNotesParams, UpdateNotePayload } from './api/notes';
 import { remindersApi } from './api/reminders';
 import { tagsApi } from './api/tags';
+import AmbientAudioDock from './components/workspace/AmbientAudioDock';
 import CalendarView from './components/workspace/CalendarView';
+import CanvasStudioView from './components/workspace/CanvasStudioView';
+import CommandHubView from './components/workspace/CommandHubView';
 import CommandPalette from './components/workspace/CommandPalette';
 import ImportHtmlModal from './components/workspace/ImportHtmlModal';
 import InsightsView from './components/workspace/InsightsView';
@@ -16,6 +19,9 @@ import NoteEditorPane from './components/editor/NoteEditorPane';
 import NoteListPane from './components/workspace/NoteListPane';
 import SettingsModal from './components/workspace/SettingsModal';
 import Sidebar from './components/workspace/Sidebar';
+import TaskBoardView from './components/workspace/TaskBoardView';
+import VaultView from './components/workspace/VaultView';
+import WorkToolkitView from './components/workspace/WorkToolkitView';
 import { MinimizeIcon } from './components/ui/Icons';
 import { useReminderPoller } from './hooks/useReminderPoller';
 import Login from './pages/Login';
@@ -143,21 +149,37 @@ export default function App() {
     return params;
   }, [activeView, activeFolderId, activeTagId, searchQuery, sortBy]);
 
+  const isOsFullView =
+    activeView === 'hub' ||
+    activeView === 'board' ||
+    activeView === 'canvas' ||
+    activeView === 'vault' ||
+    activeView === 'toolkit' ||
+    activeView === 'calendar' ||
+    activeView === 'insights';
+
   const { data: notes = [], isLoading: notesLoading } = useQuery({
     queryKey: ['notes', notesQueryParams],
     queryFn: () => notesApi.getNotes(notesQueryParams),
-    enabled:
-      isAuthenticated &&
-      activeView !== 'calendar' &&
-      activeView !== 'insights',
+    enabled: isAuthenticated && !isOsFullView,
   });
 
-  // Also fetch recent active notes (including HTML files) for Command Palette quick search
+  // Also fetch recent active notes (including HTML files) for Command Palette & Hub
   const { data: allActiveNotes = [] } = useQuery({
     queryKey: ['notes', 'palette'],
     queryFn: () => notesApi.getNotes({ view: 'all', includeHtml: true, limit: 150 }),
     enabled: isAuthenticated,
   });
+
+  const recentRegularNotes = useMemo(
+    () => allActiveNotes.filter((n) => !isHtmlDocument(n.content)),
+    [allActiveNotes]
+  );
+
+  const recentHtmlNotes = useMemo(
+    () => allActiveNotes.filter((n) => isHtmlDocument(n.content)),
+    [allActiveNotes]
+  );
 
   const { data: stats } = useQuery({
     queryKey: ['notes', 'stats'],
@@ -229,8 +251,7 @@ export default function App() {
       });
 
       if (
-        activeView === 'calendar' ||
-        activeView === 'insights' ||
+        isOsFullView ||
         activeView === 'html' ||
         activeView === 'archived' ||
         activeView === 'trash'
@@ -434,6 +455,29 @@ export default function App() {
     }
   };
 
+  const handleSaveToolToNote = async (
+    title: string,
+    content: string,
+    icon = '✨'
+  ) => {
+    try {
+      const created = await notesApi.createNote({
+        title: title.slice(0, 200) || 'Saved Note',
+        content,
+        icon,
+        noteDate: new Date().toISOString(),
+      });
+      await invalidateWorkspace();
+      setView(isHtmlDocument(content) ? 'html' : 'all');
+      setSelectedNoteId(created.id);
+      toast.success(
+        isHtmlDocument(content) ? 'Saved to HTML Files!' : 'Saved to Notes!'
+      );
+    } catch {
+      toast.error('Failed to save to note');
+    }
+  };
+
   const handleOpenOrCreateWikiLink = async (rawTitle: string) => {
     const targetTitle = rawTitle.trim();
     if (!targetTitle) return;
@@ -445,19 +489,10 @@ export default function App() {
     if (existing) {
       const targetIsHtml = isHtmlDocument(existing.content);
       if (targetIsHtml) {
-        if (
-          activeView === 'calendar' ||
-          activeView === 'insights' ||
-          activeView === 'all' ||
-          activeView === 'today'
-        ) {
+        if (isOsFullView || activeView === 'all' || activeView === 'today') {
           setView('html');
         }
-      } else if (
-        activeView === 'calendar' ||
-        activeView === 'insights' ||
-        activeView === 'html'
-      ) {
+      } else if (isOsFullView || activeView === 'html') {
         setView('all');
       }
       setSelectedNoteId(existing.id);
@@ -470,11 +505,7 @@ export default function App() {
         content: `# ${targetTitle}\n\n`,
         noteDate: new Date().toISOString(),
       });
-      if (
-        activeView === 'calendar' ||
-        activeView === 'insights' ||
-        activeView === 'html'
-      ) {
+      if (isOsFullView || activeView === 'html') {
         setView('all');
       }
       if (activeView === 'html') {
@@ -539,13 +570,32 @@ export default function App() {
 
       <div
         className={`flex-1 min-w-0 h-full flex overflow-hidden ${
-          !zenMode &&
-          (!selectedNoteId || activeView === 'calendar' || activeView === 'insights')
-            ? 'pb-14 md:pb-0'
-            : ''
+          !zenMode && (!selectedNoteId || isOsFullView) ? 'pb-14 md:pb-0' : ''
         }`}
       >
-      {activeView === 'calendar' && !zenMode ? (
+      {activeView === 'hub' && !zenMode ? (
+        <CommandHubView
+          user={user}
+          stats={stats}
+          recentNotes={recentRegularNotes}
+          recentHtmlFiles={recentHtmlNotes}
+          onOpenNote={(note) => {
+            setView(isHtmlDocument(note.content) ? 'html' : 'all');
+            setSelectedNoteId(note.id);
+          }}
+          onCreateNote={() => void handleCreateNote()}
+          onOpenImportHtml={() => setImportHtmlOpen(true)}
+          onSaveToNote={handleSaveToolToNote}
+        />
+      ) : activeView === 'board' && !zenMode ? (
+        <TaskBoardView onSaveToNote={handleSaveToolToNote} />
+      ) : activeView === 'canvas' && !zenMode ? (
+        <CanvasStudioView onSaveToNote={handleSaveToolToNote} />
+      ) : activeView === 'vault' && !zenMode ? (
+        <VaultView onSaveToNote={handleSaveToolToNote} />
+      ) : activeView === 'toolkit' && !zenMode ? (
+        <WorkToolkitView onSaveToNote={handleSaveToolToNote} />
+      ) : activeView === 'calendar' && !zenMode ? (
         <CalendarView
           onOpenNote={(note) => {
             setView(isHtmlDocument(note.content) ? 'html' : 'all');
@@ -639,12 +689,11 @@ export default function App() {
         </button>
       )}
 
-      {!zenMode &&
-        (!selectedNoteId ||
-          activeView === 'calendar' ||
-          activeView === 'insights') && (
-          <MobileBottomNav onCreateNote={() => void handleCreateNote()} />
-        )}
+      {!zenMode && (!selectedNoteId || isOsFullView) && (
+        <MobileBottomNav onCreateNote={() => void handleCreateNote()} />
+      )}
+
+      <AmbientAudioDock />
 
       <SettingsModal
         open={settingsOpen}

@@ -1,0 +1,120 @@
+export type KanbanColumnId = 'backlog' | 'todo' | 'in_progress' | 'done';
+export type KanbanPriority = 'low' | 'medium' | 'high' | 'urgent';
+
+export interface KanbanTask {
+  id: string;
+  title: string;
+  column: KanbanColumnId;
+  priority: KanbanPriority;
+  dueDate?: string;
+  tag?: string;
+  createdAt: string;
+}
+
+export interface HabitItem {
+  id: string;
+  name: string;
+  emoji: string;
+  color: string;
+  completedDates: string[]; // YYYY-MM-DD
+}
+
+export type TimeBlockCategory = 'deep' | 'meeting' | 'admin' | 'learning' | 'break';
+
+export interface TimeBlockEntry {
+  title: string;
+  category: TimeBlockCategory;
+}
+
+export type TimeBlocksByDate = Record<string, Record<string, TimeBlockEntry>>;
+
+export interface BookmarkItem {
+  id: string;
+  title: string;
+  url: string;
+  category: string;
+  notes?: string;
+  createdAt: string;
+}
+
+export interface SnippetItem {
+  id: string;
+  title: string;
+  kind: 'Prompt' | 'Code' | 'Email' | 'SQL' | 'Shell';
+  body: string;
+  createdAt: string;
+}
+
+export interface ExpenseEntry {
+  id: string;
+  title: string;
+  amount: number;
+  category: string;
+  date: string; // YYYY-MM-DD
+}
+
+export interface ExpenseTrackerState {
+  currency: '₹' | '$' | '€' | '£';
+  monthlyBudget: number;
+  entries: ExpenseEntry[];
+}
+
+export function getTodayDateKey(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export const DEFAULT_KANBAN_TASKS: KanbanTask[] = [
+  {
+    id: 'k-welcome-1',
+    title: 'Explore your Daily Work OS Hub & Shortcuts (⌘K)',
+    column: 'todo',
+    priority: 'medium',
+    tag: 'Setup',
+    createdAt: new Date().toISOString(),
+  },
+];
+
+export const DEFAULT_HABITS: HabitItem[] = [
+  {
+    id: 'h-focus',
+    name: '90-min Deep Work',
+    emoji: '🎯',
+    color: '#6366f1',
+    completedDates: [],
+  },
+  {
+    id: 'h-read',
+    name: 'Read 20 mins',
+    emoji: '📚',
+    color: '#10b981',
+    completedDates: [],
+  },
+  {
+    id: 'h-review',
+    name: 'Evening Review',
+    emoji: '🌙',
+    color: '#8b5cf6',
+    completedDates: [],
+  },
+];
+
+export const DEFAULT_BOOKMARKS: BookmarkItem[] = [];
+export const DEFAULT_SNIPPETS: SnippetItem[] = [
+  {
+    id: 's-meeting-summary',
+    title: 'Executive Meeting Summary Prompt',
+    kind: 'Prompt',
+    body: 'Summarize the following {{meeting_type}} notes for {{audience}} into: 1) Key Decisions, 2) Action Items with owners, 3) Open Risks.\n\nNotes:\n{{notes}}',
+    createdAt: new Date().toISOString(),
+  },
+];
+
+export const DEFAULT_EXPENSES: ExpenseTrackerState = {
+  currency: '₹',
+  monthlyBudget: 30000,
+  entries: [],
+};

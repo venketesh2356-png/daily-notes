@@ -88,3 +88,14 @@ CREATE TABLE IF NOT EXISTS "NoteChunk" (
 );
 
 CREATE INDEX IF NOT EXISTS "NoteChunk_noteId_idx" ON "NoteChunk"("noteId", "chunkIndex");
+
+CREATE TABLE IF NOT EXISTS "WorkspaceModule" (
+  "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+  "userId" INTEGER NOT NULL,
+  "moduleKey" TEXT NOT NULL,
+  "data" TEXT NOT NULL,
+  "updatedAt" TEXT NOT NULL,
+  CONSTRAINT "WorkspaceModule_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS "WorkspaceModule_userId_moduleKey_key" ON "WorkspaceModule"("userId", "moduleKey");

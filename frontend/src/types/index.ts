@@ -87,12 +87,17 @@ export interface NoteStats {
 export type ThemeMode = 'light' | 'dark';
 
 export type NavView =
+  | 'hub'
   | 'today'
   | 'all'
   | 'html'
   | 'favorites'
   | 'folder'
   | 'tag'
+  | 'board'
+  | 'canvas'
+  | 'vault'
+  | 'toolkit'
   | 'calendar'
   | 'insights'
   | 'archived'

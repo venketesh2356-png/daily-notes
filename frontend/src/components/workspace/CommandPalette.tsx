@@ -1,17 +1,23 @@
 import { useMemo, useState } from 'react';
 import { useUIStore } from '../../store/uiStore';
+import { ambientAudio } from '../../utils/ambientAudio';
 import type { Folder, Note, Tag } from '../../types';
 import { getNoteTemplates } from '../../utils/templates';
 import type { NoteTemplate } from '../../utils/templates';
 import {
   ArchiveIcon,
   BarChartIcon,
+  BookmarkIcon,
   CalendarIcon,
   FileTextIcon,
   GlobeIcon,
   GridIcon,
+  HeadphonesIcon,
+  HomeIcon,
+  KanbanIcon,
   MaximizeIcon,
   MoonIcon,
+  PenToolIcon,
   PlusIcon,
   SaveIcon,
   SearchIcon,
@@ -20,6 +26,7 @@ import {
   SunIcon,
   TrashIcon,
   UploadIcon,
+  WrenchIcon,
 } from '../ui/Icons';
 
 interface CommandItem {
@@ -125,6 +132,21 @@ function CommandPaletteDialog({
         onSelect: () => toggleListLayout(),
       },
       {
+        id: 'act-toggle-audio',
+        section: 'Actions',
+        label: 'Toggle Focus Soundscape',
+        hint: 'Ambient Audio',
+        icon: <HeadphonesIcon size={14} />,
+        onSelect: () => ambientAudio.toggle(),
+      },
+      {
+        id: 'nav-hub',
+        section: 'Navigate',
+        label: 'Go to Command Hub',
+        icon: <HomeIcon size={14} />,
+        onSelect: () => setView('hub'),
+      },
+      {
         id: 'nav-today',
         section: 'Navigate',
         label: 'Go to Today',
@@ -151,6 +173,34 @@ function CommandPaletteDialog({
         label: 'Go to Favorites',
         icon: <StarIcon size={14} />,
         onSelect: () => setView('favorites'),
+      },
+      {
+        id: 'nav-board',
+        section: 'Navigate',
+        label: 'Go to Task Board & Habits',
+        icon: <KanbanIcon size={14} />,
+        onSelect: () => setView('board'),
+      },
+      {
+        id: 'nav-canvas',
+        section: 'Navigate',
+        label: 'Go to Canvas Studio',
+        icon: <PenToolIcon size={14} />,
+        onSelect: () => setView('canvas'),
+      },
+      {
+        id: 'nav-vault',
+        section: 'Navigate',
+        label: 'Go to Vault & Snippets',
+        icon: <BookmarkIcon size={14} />,
+        onSelect: () => setView('vault'),
+      },
+      {
+        id: 'nav-toolkit',
+        section: 'Navigate',
+        label: 'Go to Work Toolkit',
+        icon: <WrenchIcon size={14} />,
+        onSelect: () => setView('toolkit'),
       },
       {
         id: 'nav-calendar',

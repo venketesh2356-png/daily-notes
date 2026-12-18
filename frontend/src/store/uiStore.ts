@@ -166,7 +166,7 @@ export const useUIStore = create<UIState>((set) => ({
   theme: initialTheme,
   sidebarCollapsed: getInitialBool(SIDEBAR_KEY, false),
   mobileSidebarOpen: false,
-  activeView: 'all',
+  activeView: 'hub',
   activeFolderId: null,
   activeTagId: null,
   selectedNoteId: null,

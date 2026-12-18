@@ -1,10 +1,10 @@
 import { useUIStore } from '../../store/uiStore';
 import {
-  CalendarIcon,
   FileTextIcon,
   GlobeIcon,
+  HomeIcon,
   PlusIcon,
-  SparklesIcon,
+  WrenchIcon,
 } from '../ui/Icons';
 
 interface MobileBottomNavProps {
@@ -27,12 +27,12 @@ export default function MobileBottomNav({ onCreateNote }: MobileBottomNavProps) 
         type="button"
         onClick={() => {
           setSelectedNoteId(null);
-          setView('today');
+          setView('hub');
         }}
-        className={itemClass(activeView === 'today')}
+        className={itemClass(activeView === 'hub')}
       >
-        <SparklesIcon size={17} />
-        <span>Today</span>
+        <HomeIcon size={17} />
+        <span>Hub</span>
       </button>
 
       <button
@@ -72,12 +72,12 @@ export default function MobileBottomNav({ onCreateNote }: MobileBottomNavProps) 
         type="button"
         onClick={() => {
           setSelectedNoteId(null);
-          setView('calendar');
+          setView('toolkit');
         }}
-        className={itemClass(activeView === 'calendar')}
+        className={itemClass(activeView === 'toolkit')}
       >
-        <CalendarIcon size={17} />
-        <span>Calendar</span>
+        <WrenchIcon size={17} />
+        <span>Tools</span>
       </button>
     </nav>
   );

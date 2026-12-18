@@ -6,14 +6,18 @@ import type { NoteTemplate } from '../../utils/templates';
 import {
   ArchiveIcon,
   BarChartIcon,
+  BookmarkIcon,
   CalendarIcon,
   ChevronDownIcon,
   FileTextIcon,
   GlobeIcon,
+  HomeIcon,
   InboxIcon,
+  KanbanIcon,
   LogOutIcon,
   MoonIcon,
   PanelLeftIcon,
+  PenToolIcon,
   PlusIcon,
   SearchIcon,
   SettingsIcon,
@@ -22,6 +26,7 @@ import {
   SunIcon,
   TrashIcon,
   UploadIcon,
+  WrenchIcon,
   XIcon,
 } from '../ui/Icons';
 
@@ -271,12 +276,28 @@ export default function Sidebar({
       <div className="flex-1 overflow-y-auto px-2.5 pb-4 space-y-5">
         {/* Core Views */}
         <div className="space-y-0.5">
+          {renderPrimaryNav('hub', 'Command Hub', <HomeIcon size={14} />)}
           {renderPrimaryNav('today', 'Today', <SparklesIcon size={14} />, stats?.today)}
           {renderPrimaryNav('all', 'All Notes', <FileTextIcon size={14} />, stats?.all)}
           {renderPrimaryNav('html', 'HTML Files', <GlobeIcon size={14} />, stats?.html)}
           {renderPrimaryNav('favorites', 'Favorites', <StarIcon size={14} />, stats?.favorites)}
-          {renderPrimaryNav('calendar', 'Calendar', <CalendarIcon size={14} />)}
-          {renderPrimaryNav('insights', 'Insights', <BarChartIcon size={14} />)}
+        </div>
+
+        {/* Daily OS Tools */}
+        <div>
+          <div className="px-2 mb-1">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
+              Daily OS Tools
+            </span>
+          </div>
+          <div className="space-y-0.5">
+            {renderPrimaryNav('board', 'Task Board', <KanbanIcon size={14} />)}
+            {renderPrimaryNav('canvas', 'Canvas Studio', <PenToolIcon size={14} />)}
+            {renderPrimaryNav('vault', 'Vault & Snippets', <BookmarkIcon size={14} />)}
+            {renderPrimaryNav('toolkit', 'Work Toolkit', <WrenchIcon size={14} />)}
+            {renderPrimaryNav('calendar', 'Calendar', <CalendarIcon size={14} />)}
+            {renderPrimaryNav('insights', 'Insights', <BarChartIcon size={14} />)}
+          </div>
         </div>
 
         {/* Notebooks / Folders */}
