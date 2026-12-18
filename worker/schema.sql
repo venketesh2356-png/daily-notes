@@ -1,0 +1,80 @@
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS "User" (
+  "id" INTEGER PRIMARY KEY AUTOINCREMENT,
+  "email" TEXT NOT NULL UNIQUE,
+  "password" TEXT NOT NULL,
+  "createdAt" TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS "Folder" (
+  "id" INTEGER PRIMARY KEY AUTOINCREMENT,
+  "name" TEXT NOT NULL,
+  "icon" TEXT NOT NULL DEFAULT '📁',
+  "color" TEXT NOT NULL DEFAULT '#6366f1',
+  "position" INTEGER NOT NULL DEFAULT 0,
+  "userId" INTEGER NOT NULL REFERENCES "User"("id") ON DELETE CASCADE,
+  "createdAt" TEXT NOT NULL,
+  "updatedAt" TEXT NOT NULL,
+  UNIQUE("userId", "name")
+);
+
+CREATE TABLE IF NOT EXISTS "Note" (
+  "id" INTEGER PRIMARY KEY AUTOINCREMENT,
+  "title" TEXT NOT NULL,
+  "content" TEXT NOT NULL DEFAULT '',
+  "createdAt" TEXT NOT NULL,
+  "updatedAt" TEXT NOT NULL,
+  "noteDate" TEXT NOT NULL,
+  "userId" INTEGER NOT NULL REFERENCES "User"("id") ON DELETE CASCADE,
+  "folderId" INTEGER REFERENCES "Folder"("id") ON DELETE SET NULL,
+  "isPinned" INTEGER NOT NULL DEFAULT 0,
+  "isFavorite" INTEGER NOT NULL DEFAULT 0,
+  "isArchived" INTEGER NOT NULL DEFAULT 0,
+  "isTrashed" INTEGER NOT NULL DEFAULT 0,
+  "trashedAt" TEXT,
+  "icon" TEXT,
+  "coverColor" TEXT
+);
+
+CREATE TABLE IF NOT EXISTS "ChecklistItem" (
+  "id" INTEGER PRIMARY KEY AUTOINCREMENT,
+  "noteId" INTEGER NOT NULL REFERENCES "Note"("id") ON DELETE CASCADE,
+  "text" TEXT NOT NULL,
+  "completed" INTEGER NOT NULL DEFAULT 0,
+  "position" INTEGER NOT NULL DEFAULT 0,
+  "createdAt" TEXT NOT NULL,
+  "updatedAt" TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS "Tag" (
+  "id" INTEGER PRIMARY KEY AUTOINCREMENT,
+  "name" TEXT NOT NULL,
+  "color" TEXT NOT NULL DEFAULT '#6366f1',
+  "userId" INTEGER NOT NULL REFERENCES "User"("id") ON DELETE CASCADE,
+  UNIQUE("userId", "name")
+);
+
+CREATE TABLE IF NOT EXISTS "NoteTag" (
+  "noteId" INTEGER NOT NULL REFERENCES "Note"("id") ON DELETE CASCADE,
+  "tagId" INTEGER NOT NULL REFERENCES "Tag"("id") ON DELETE CASCADE,
+  PRIMARY KEY ("noteId", "tagId")
+);
+
+CREATE TABLE IF NOT EXISTS "Reminder" (
+  "id" INTEGER PRIMARY KEY AUTOINCREMENT,
+  "noteId" INTEGER NOT NULL REFERENCES "Note"("id") ON DELETE CASCADE,
+  "remindAt" TEXT NOT NULL,
+  "message" TEXT NOT NULL DEFAULT '',
+  "fired" INTEGER NOT NULL DEFAULT 0,
+  "createdAt" TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS "Folder_userId_idx" ON "Folder"("userId");
+CREATE INDEX IF NOT EXISTS "Note_noteDate_idx" ON "Note"("noteDate");
+CREATE INDEX IF NOT EXISTS "Note_userId_idx" ON "Note"("userId");
+CREATE INDEX IF NOT EXISTS "Note_userId_isTrashed_isArchived_idx" ON "Note"("userId", "isTrashed", "isArchived");
+CREATE INDEX IF NOT EXISTS "Note_folderId_idx" ON "Note"("folderId");
+CREATE INDEX IF NOT EXISTS "ChecklistItem_noteId_idx" ON "ChecklistItem"("noteId");
+CREATE INDEX IF NOT EXISTS "Tag_userId_idx" ON "Tag"("userId");
+CREATE INDEX IF NOT EXISTS "Reminder_remindAt_fired_idx" ON "Reminder"("remindAt", "fired");

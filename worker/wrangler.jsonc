@@ -1,0 +1,25 @@
+{
+  "$schema": "https://raw.githubusercontent.com/cloudflare/workers-sdk/main/packages/wrangler/config-schema.json",
+  "name": "daily-notes-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-18",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "daily-notes-db",
+      "database_id": "4de0f8b1-8bc6-4922-be54-7924be7602df"
+    }
+  ],
+  "triggers": {
+    "crons": ["0 * * * *"]
+  },
+  "vars": {
+    "CORS_ORIGINS": "https://daily-notes-dxf.pages.dev,https://deluxe-phoenix-85394d.netlify.app,http://localhost:5173,http://localhost:4173,capacitor://localhost,https://localhost,http://localhost"
+  }
+}

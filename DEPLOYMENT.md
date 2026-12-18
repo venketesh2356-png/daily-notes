@@ -1,9 +1,9 @@
 # Production Deployment Guide (Web + Backend + Cloud Storage)
 
 ## Recommended Stack
-- **Web Frontend**: **Cloudflare Pages** (recommended, unlimited bandwidth on free tier) or **Netlify**
-- **Backend API**: **Railway** (persistent Node.js + Express server with `node-cron`)
-- **Database**: **PostgreSQL** on **Railway** (or **Neon** / **Supabase**)
+- **Web Frontend**: **Cloudflare Pages** — Live at `https://daily-notes-dxf.pages.dev`
+- **Backend API**: **Cloudflare Workers** (`worker/`) — Live at `https://daily-notes-api.venketesh2356.workers.dev` (with **Railway** Express + PostgreSQL kept in `backend/` as an optional self-hosted alternative)
+- **Database**: **Cloudflare D1** (`daily-notes-db`, zero cold starts, \$0/month free tier)
 - **Cloud Storage (Images/PDFs)**: **Cloudflare R2** (S3-compatible, zero egress fees, 10 GB/month free)
 
 ---

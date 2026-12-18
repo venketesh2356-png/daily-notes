@@ -1,0 +1,788 @@
+import {
+  createPresignedPutUrl,
+  hashPassword,
+  randomHex,
+  signJwt,
+  verifyPassword,
+} from "./crypto";
+import {
+  buildCorsHeaders,
+  json,
+  parseJsonBody,
+  requireAuth,
+  type WorkerEnv,
+} from "./http";
+import {
+  getHydratedNoteById,
+  handleCreateNote,
+  handleDeleteNote,
+  handleDuplicateNote,
+  handleEmptyTrash,
+  handleListNotes,
+  handleNoteStats,
+  handleRestoreNote,
+  handleTodayNotes,
+  handleTrashNote,
+  handleUpdateNote,
+  hydrateNotes,
+} from "./notes";
+
+const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
+const ALLOWED_MIME_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "application/pdf",
+];
+
+function getJwtSecret(env: WorkerEnv): string {
+  return env.JWT_SECRET || "fallback-dev-secret-change-me";
+}
+
+function isR2Configured(env: WorkerEnv): boolean {
+  const hasEndpointOrAccount = Boolean(env.S3_ENDPOINT || env.R2_ACCOUNT_ID);
+  return Boolean(
+    hasEndpointOrAccount &&
+      env.R2_ACCESS_KEY_ID &&
+      env.R2_SECRET_ACCESS_KEY &&
+      env.R2_BUCKET_NAME
+  );
+}
+
+function isValidHexColor(val: unknown): val is string {
+  return typeof val === "string" && /^#[0-9a-fA-F]{6}$/.test(val);
+}
+
+function isUniqueConstraintError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return msg.includes("UNIQUE constraint failed");
+}
+
+function sanitizeFilename(name: string): string {
+  return (
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 80) || "attachment"
+  );
+}
+
+export default {
+  async fetch(
+    request: Request,
+    env: WorkerEnv,
+    _ctx: ExecutionContext
+  ): Promise<Response> {
+    const cors = buildCorsHeaders(request, env);
+
+    if (request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: cors });
+    }
+
+    const url = new URL(request.url);
+    const path = url.pathname;
+    const method = request.method.toUpperCase();
+
+    try {
+      // Health check
+      if (method === "GET" && path === "/api/health") {
+        return json(
+          { status: "ok", runtime: "cloudflare-workers", timestamp: new Date().toISOString() },
+          200,
+          cors
+        );
+      }
+
+      // Auth: register / login
+      if (method === "POST" && path === "/api/auth/register") {
+        const body = await parseJsonBody<{ email?: string; password?: string }>(request);
+        const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+        const password = typeof body.password === "string" ? body.password : "";
+
+        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          return json({ error: "Please enter a valid email address" }, 400, cors);
+        }
+        if (password.length < 6) {
+          return json({ error: "Password must be at least 6 characters" }, 400, cors);
+        }
+
+        const existing = await env.DB.prepare(`SELECT "id" FROM "User" WHERE "email" = ?`)
+          .bind(email)
+          .first();
+        if (existing) {
+          return json({ error: "Email already registered" }, 409, cors);
+        }
+
+        const hashed = await hashPassword(password);
+        const now = new Date().toISOString();
+        const insert = await env.DB.prepare(
+          `INSERT INTO "User" ("email", "password", "createdAt") VALUES (?, ?, ?)`
+        )
+          .bind(email, hashed, now)
+          .run();
+
+        const userId = Number(insert.meta.last_row_id);
+        const token = await signJwt({ userId, email }, getJwtSecret(env));
+        return json({ user: { id: userId, email }, token }, 201, cors);
+      }
+
+      if (method === "POST" && path === "/api/auth/login") {
+        const body = await parseJsonBody<{ email?: string; password?: string }>(request);
+        const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+        const password = typeof body.password === "string" ? body.password : "";
+
+        if (!email || !password) {
+          return json({ error: "Invalid email or password" }, 401, cors);
+        }
+
+        const user = await env.DB.prepare(
+          `SELECT "id", "email", "password" FROM "User" WHERE "email" = ?`
+        )
+          .bind(email)
+          .first<{ id: number; email: string; password: string }>();
+
+        if (!user || !(await verifyPassword(password, user.password))) {
+          return json({ error: "Invalid email or password" }, 401, cors);
+        }
+
+        const token = await signJwt(
+          { userId: user.id, email: user.email },
+          getJwtSecret(env)
+        );
+        return json({ user: { id: user.id, email: user.email }, token }, 200, cors);
+      }
+
+      // All routes below require JWT auth
+      const auth = await requireAuth(request, env);
+      if (!auth) {
+        return json({ error: "Unauthorized" }, 401, cors);
+      }
+      const userId = auth.userId;
+
+      // Auth: verify / password / account / export
+      if (method === "GET" && path === "/api/auth/verify") {
+        const user = await env.DB.prepare(
+          `SELECT "id", "email", "createdAt" FROM "User" WHERE "id" = ?`
+        )
+          .bind(userId)
+          .first<{ id: number; email: string; createdAt: string }>();
+        if (!user) {
+          return json({ error: "User not found" }, 401, cors);
+        }
+        return json({ authenticated: true, userId: user.id, user }, 200, cors);
+      }
+
+      if (method === "PATCH" && path === "/api/auth/password") {
+        const body = await parseJsonBody<{
+          currentPassword?: string;
+          newPassword?: string;
+        }>(request);
+        const currentPassword =
+          typeof body.currentPassword === "string" ? body.currentPassword : "";
+        const newPassword =
+          typeof body.newPassword === "string" ? body.newPassword : "";
+
+        if (!currentPassword || newPassword.length < 6) {
+          return json(
+            { error: "New password must be at least 6 characters" },
+            400,
+            cors
+          );
+        }
+
+        const user = await env.DB.prepare(
+          `SELECT "id", "password" FROM "User" WHERE "id" = ?`
+        )
+          .bind(userId)
+          .first<{ id: number; password: string }>();
+        if (!user || !(await verifyPassword(currentPassword, user.password))) {
+          return json({ error: "Current password is incorrect" }, 401, cors);
+        }
+
+        const hashed = await hashPassword(newPassword);
+        await env.DB.prepare(`UPDATE "User" SET "password" = ? WHERE "id" = ?`)
+          .bind(hashed, userId)
+          .run();
+        return json({ updated: true }, 200, cors);
+      }
+
+      if (method === "DELETE" && path === "/api/auth/account") {
+        const body = await parseJsonBody<{ password?: string }>(request);
+        const password = typeof body.password === "string" ? body.password : "";
+        if (!password) {
+          return json({ error: "Password confirmation is required" }, 400, cors);
+        }
+
+        const user = await env.DB.prepare(
+          `SELECT "id", "password" FROM "User" WHERE "id" = ?`
+        )
+          .bind(userId)
+          .first<{ id: number; password: string }>();
+        if (!user || !(await verifyPassword(password, user.password))) {
+          return json({ error: "Incorrect password" }, 401, cors);
+        }
+
+        await env.DB.prepare(`DELETE FROM "User" WHERE "id" = ?`)
+          .bind(userId)
+          .run();
+        return json({ deleted: true }, 200, cors);
+      }
+
+      if (method === "GET" && path === "/api/auth/export") {
+        const [user, foldersRes, tagsRes, notesRes] = await Promise.all([
+          env.DB.prepare(`SELECT "id", "email", "createdAt" FROM "User" WHERE "id" = ?`)
+            .bind(userId)
+            .first(),
+          env.DB.prepare(
+            `SELECT * FROM "Folder" WHERE "userId" = ? ORDER BY "position" ASC, "name" ASC`
+          )
+            .bind(userId)
+            .all(),
+          env.DB.prepare(`SELECT * FROM "Tag" WHERE "userId" = ? ORDER BY "name" ASC`)
+            .bind(userId)
+            .all(),
+          env.DB.prepare(
+            `SELECT * FROM "Note" WHERE "userId" = ? ORDER BY "updatedAt" DESC`
+          )
+            .bind(userId)
+            .all(),
+        ]);
+
+        if (!user) return json({ error: "User not found" }, 404, cors);
+
+        const hydratedNotes = await hydrateNotes(
+          env.DB,
+          notesRes.results as unknown as Parameters<typeof hydrateNotes>[1]
+        );
+
+        return json(
+          {
+            exportedAt: new Date().toISOString(),
+            version: "1.0",
+            user,
+            folders: foldersRes.results,
+            tags: tagsRes.results,
+            notes: hydratedNotes,
+          },
+          200,
+          cors
+        );
+      }
+
+      // Notes routes
+      if (path === "/api/notes/stats" && method === "GET") {
+        return handleNoteStats(env.DB, userId, cors);
+      }
+      if (path === "/api/notes/today" && method === "GET") {
+        return handleTodayNotes(env.DB, userId, cors);
+      }
+      if (path === "/api/notes/trash" && method === "DELETE") {
+        return handleEmptyTrash(env.DB, userId, cors);
+      }
+      if (path === "/api/notes") {
+        if (method === "GET") return handleListNotes(env.DB, userId, url, cors);
+        if (method === "POST") {
+          const body = await parseJsonBody(request);
+          return handleCreateNote(env.DB, userId, body, cors);
+        }
+      }
+
+      const noteActionMatch = /^\/api\/notes\/(\d+)\/(duplicate|trash|restore)$/.exec(path);
+      if (noteActionMatch && method === "POST") {
+        const noteId = parseInt(noteActionMatch[1], 10);
+        const action = noteActionMatch[2];
+        if (action === "duplicate") return handleDuplicateNote(env.DB, userId, noteId, cors);
+        if (action === "trash") return handleTrashNote(env.DB, userId, noteId, cors);
+        if (action === "restore") return handleRestoreNote(env.DB, userId, noteId, cors);
+      }
+
+      const noteIdMatch = /^\/api\/notes\/(\d+)$/.exec(path);
+      if (noteIdMatch) {
+        const noteId = parseInt(noteIdMatch[1], 10);
+        if (method === "GET") {
+          const note = await getHydratedNoteById(env.DB, userId, noteId);
+          return note
+            ? json(note, 200, cors)
+            : json({ error: "Note not found" }, 404, cors);
+        }
+        if (method === "PATCH") {
+          const body = await parseJsonBody(request);
+          return handleUpdateNote(env.DB, userId, noteId, body, cors);
+        }
+        if (method === "DELETE") {
+          return handleDeleteNote(env.DB, userId, noteId, cors);
+        }
+      }
+
+      // Folders routes
+      if (path === "/api/folders") {
+        if (method === "GET") {
+          const res = await env.DB.prepare(
+            `SELECT f.*, COUNT(n."id") AS "noteCount"
+             FROM "Folder" f
+             LEFT JOIN "Note" n ON n."folderId" = f."id" AND n."isTrashed" = 0 AND n."isArchived" = 0
+             WHERE f."userId" = ?
+             GROUP BY f."id"
+             ORDER BY f."position" ASC, f."name" ASC`
+          )
+            .bind(userId)
+            .all();
+          return json(
+            res.results.map((r) => ({ ...r, noteCount: Number(r.noteCount ?? 0) })),
+            200,
+            cors
+          );
+        }
+        if (method === "POST") {
+          const body = await parseJsonBody<{
+            name?: string;
+            icon?: string;
+            color?: string;
+            position?: number;
+          }>(request);
+          const name = typeof body.name === "string" ? body.name.trim().slice(0, 60) : "";
+          if (!name) return json({ error: "Notebook name is required" }, 400, cors);
+          const icon =
+            typeof body.icon === "string" && body.icon.trim()
+              ? body.icon.trim().slice(0, 16)
+              : "📁";
+          const color = isValidHexColor(body.color) ? body.color : "#6366f1";
+          const position = typeof body.position === "number" ? body.position : 0;
+          const now = new Date().toISOString();
+
+          const insert = await env.DB.prepare(
+            `INSERT INTO "Folder" ("name", "icon", "color", "position", "userId", "createdAt", "updatedAt")
+             VALUES (?, ?, ?, ?, ?, ?, ?)`
+          )
+            .bind(name, icon, color, position, userId, now, now)
+            .run();
+
+          const created = await env.DB.prepare(`SELECT * FROM "Folder" WHERE "id" = ?`)
+            .bind(Number(insert.meta.last_row_id))
+            .first();
+          return json({ ...created, noteCount: 0 }, 201, cors);
+        }
+      }
+
+      const folderIdMatch = /^\/api\/folders\/(\d+)$/.exec(path);
+      if (folderIdMatch) {
+        const folderId = parseInt(folderIdMatch[1], 10);
+        if (method === "PATCH") {
+          const existing = await env.DB.prepare(
+            `SELECT * FROM "Folder" WHERE "id" = ? AND "userId" = ?`
+          )
+            .bind(folderId, userId)
+            .first();
+          if (!existing) return json({ error: "Folder not found" }, 404, cors);
+
+          const body = await parseJsonBody<Record<string, unknown>>(request);
+          const sets: string[] = [];
+          const binds: unknown[] = [];
+
+          if (typeof body.name === "string" && body.name.trim()) {
+            sets.push(`"name" = ?`);
+            binds.push(body.name.trim().slice(0, 60));
+          }
+          if (typeof body.icon === "string" && body.icon.trim()) {
+            sets.push(`"icon" = ?`);
+            binds.push(body.icon.trim().slice(0, 16));
+          }
+          if (isValidHexColor(body.color)) {
+            sets.push(`"color" = ?`);
+            binds.push(body.color);
+          }
+          if (typeof body.position === "number") {
+            sets.push(`"position" = ?`);
+            binds.push(body.position);
+          }
+          sets.push(`"updatedAt" = ?`);
+          binds.push(new Date().toISOString(), folderId, userId);
+
+          await env.DB.prepare(
+            `UPDATE "Folder" SET ${sets.join(", ")} WHERE "id" = ? AND "userId" = ?`
+          )
+            .bind(...binds)
+            .run();
+
+          const updated = await env.DB.prepare(
+            `SELECT f.*, COUNT(n."id") AS "noteCount"
+             FROM "Folder" f
+             LEFT JOIN "Note" n ON n."folderId" = f."id" AND n."isTrashed" = 0 AND n."isArchived" = 0
+             WHERE f."id" = ?
+             GROUP BY f."id"`
+          )
+            .bind(folderId)
+            .first();
+          return json(
+            { ...updated, noteCount: Number(updated?.noteCount ?? 0) },
+            200,
+            cors
+          );
+        }
+        if (method === "DELETE") {
+          const res = await env.DB.prepare(
+            `DELETE FROM "Folder" WHERE "id" = ? AND "userId" = ?`
+          )
+            .bind(folderId, userId)
+            .run();
+          if (!res.meta.changes) {
+            return json({ error: "Folder not found" }, 404, cors);
+          }
+          return json(null, 204, cors);
+        }
+      }
+
+      // Tags routes
+      if (path === "/api/tags") {
+        if (method === "GET") {
+          const res = await env.DB.prepare(
+            `SELECT t.*, COUNT(CASE WHEN n."id" IS NOT NULL AND n."isTrashed" = 0 THEN 1 END) AS "noteCount"
+             FROM "Tag" t
+             LEFT JOIN "NoteTag" nt ON nt."tagId" = t."id"
+             LEFT JOIN "Note" n ON n."id" = nt."noteId"
+             WHERE t."userId" = ?
+             GROUP BY t."id"
+             ORDER BY t."name" ASC`
+          )
+            .bind(userId)
+            .all();
+          return json(
+            res.results.map((r) => ({ ...r, noteCount: Number(r.noteCount ?? 0) })),
+            200,
+            cors
+          );
+        }
+        if (method === "POST") {
+          const body = await parseJsonBody<{ name?: string; color?: string }>(request);
+          const name = typeof body.name === "string" ? body.name.trim().slice(0, 40) : "";
+          if (!name) return json({ error: "Tag name is required" }, 400, cors);
+          const color = isValidHexColor(body.color) ? body.color : "#6366f1";
+
+          const insert = await env.DB.prepare(
+            `INSERT INTO "Tag" ("name", "color", "userId") VALUES (?, ?, ?)`
+          )
+            .bind(name, color, userId)
+            .run();
+          const created = await env.DB.prepare(`SELECT * FROM "Tag" WHERE "id" = ?`)
+            .bind(Number(insert.meta.last_row_id))
+            .first();
+          return json({ ...created, noteCount: 0 }, 201, cors);
+        }
+      }
+
+      const tagIdMatch = /^\/api\/tags\/(\d+)$/.exec(path);
+      if (tagIdMatch) {
+        const tagId = parseInt(tagIdMatch[1], 10);
+        if (method === "PATCH") {
+          const existing = await env.DB.prepare(
+            `SELECT * FROM "Tag" WHERE "id" = ? AND "userId" = ?`
+          )
+            .bind(tagId, userId)
+            .first();
+          if (!existing) return json({ error: "Tag not found" }, 404, cors);
+
+          const body = await parseJsonBody<{ name?: string; color?: string }>(request);
+          const sets: string[] = [];
+          const binds: unknown[] = [];
+          if (typeof body.name === "string" && body.name.trim()) {
+            sets.push(`"name" = ?`);
+            binds.push(body.name.trim().slice(0, 40));
+          }
+          if (isValidHexColor(body.color)) {
+            sets.push(`"color" = ?`);
+            binds.push(body.color);
+          }
+          if (sets.length > 0) {
+            binds.push(tagId, userId);
+            await env.DB.prepare(
+              `UPDATE "Tag" SET ${sets.join(", ")} WHERE "id" = ? AND "userId" = ?`
+            )
+              .bind(...binds)
+              .run();
+          }
+          const updated = await env.DB.prepare(`SELECT * FROM "Tag" WHERE "id" = ?`)
+            .bind(tagId)
+            .first();
+          return json(updated, 200, cors);
+        }
+        if (method === "DELETE") {
+          const res = await env.DB.prepare(
+            `DELETE FROM "Tag" WHERE "id" = ? AND "userId" = ?`
+          )
+            .bind(tagId, userId)
+            .run();
+          if (!res.meta.changes) return json({ error: "Tag not found" }, 404, cors);
+          return json(null, 204, cors);
+        }
+      }
+
+      // Reminders routes
+      if (path === "/api/reminders" && method === "GET") {
+        const res = await env.DB.prepare(
+          `SELECT r.*, n."id" AS "note_id", n."title" AS "note_title", n."icon" AS "note_icon"
+           FROM "Reminder" r
+           JOIN "Note" n ON n."id" = r."noteId"
+           WHERE n."userId" = ? AND n."isTrashed" = 0 AND r."fired" = 0
+           ORDER BY r."remindAt" ASC`
+        )
+          .bind(userId)
+          .all<Record<string, unknown>>();
+        return json(
+          res.results.map((r) => ({
+            id: r.id,
+            noteId: r.noteId,
+            remindAt: r.remindAt,
+            message: r.message,
+            fired: Boolean(r.fired),
+            createdAt: r.createdAt,
+            note: { id: r.note_id, title: r.note_title, icon: r.note_icon },
+          })),
+          200,
+          cors
+        );
+      }
+
+      if (path === "/api/reminders/due" && method === "GET") {
+        const now = new Date().toISOString();
+        const res = await env.DB.prepare(
+          `SELECT r.*, n."id" AS "note_id", n."title" AS "note_title", n."icon" AS "note_icon"
+           FROM "Reminder" r
+           JOIN "Note" n ON n."id" = r."noteId"
+           WHERE n."userId" = ? AND n."isTrashed" = 0 AND r."fired" = 0 AND r."remindAt" <= ?
+           ORDER BY r."remindAt" ASC`
+        )
+          .bind(userId, now)
+          .all<Record<string, unknown>>();
+        return json(
+          res.results.map((r) => ({
+            id: r.id,
+            noteId: r.noteId,
+            remindAt: r.remindAt,
+            message: r.message,
+            fired: Boolean(r.fired),
+            createdAt: r.createdAt,
+            note: { id: r.note_id, title: r.note_title, icon: r.note_icon },
+          })),
+          200,
+          cors
+        );
+      }
+
+      if (path === "/api/reminders" && method === "POST") {
+        const body = await parseJsonBody<{
+          noteId?: number;
+          remindAt?: string;
+          message?: string;
+        }>(request);
+        const noteId = Number(body.noteId);
+        if (!Number.isInteger(noteId) || !body.remindAt) {
+          return json({ error: "noteId and remindAt are required" }, 400, cors);
+        }
+
+        const note = await env.DB.prepare(
+          `SELECT "id" FROM "Note" WHERE "id" = ? AND "userId" = ?`
+        )
+          .bind(noteId, userId)
+          .first();
+        if (!note) return json({ error: "Note not found" }, 404, cors);
+
+        const remindAtIso = new Date(body.remindAt).toISOString();
+        const message = typeof body.message === "string" ? body.message.trim().slice(0, 300) : "";
+        const now = new Date().toISOString();
+
+        const insert = await env.DB.prepare(
+          `INSERT INTO "Reminder" ("noteId", "remindAt", "message", "fired", "createdAt")
+           VALUES (?, ?, ?, 0, ?)`
+        )
+          .bind(noteId, remindAtIso, message, now)
+          .run();
+
+        const created = await env.DB.prepare(`SELECT * FROM "Reminder" WHERE "id" = ?`)
+          .bind(Number(insert.meta.last_row_id))
+          .first<Record<string, unknown>>();
+        return json({ ...created, fired: Boolean(created?.fired) }, 201, cors);
+      }
+
+      const remAckMatch = /^\/api\/reminders\/(\d+)\/acknowledge$/.exec(path);
+      if (remAckMatch && method === "POST") {
+        const remId = parseInt(remAckMatch[1], 10);
+        const existing = await env.DB.prepare(
+          `SELECT r."id" FROM "Reminder" r JOIN "Note" n ON n."id" = r."noteId" WHERE r."id" = ? AND n."userId" = ?`
+        )
+          .bind(remId, userId)
+          .first();
+        if (!existing) return json({ error: "Reminder not found" }, 404, cors);
+
+        await env.DB.prepare(`UPDATE "Reminder" SET "fired" = 1 WHERE "id" = ?`)
+          .bind(remId)
+          .run();
+        const updated = await env.DB.prepare(`SELECT * FROM "Reminder" WHERE "id" = ?`)
+          .bind(remId)
+          .first<Record<string, unknown>>();
+        return json({ ...updated, fired: Boolean(updated?.fired) }, 200, cors);
+      }
+
+      const remIdMatch = /^\/api\/reminders\/(\d+)$/.exec(path);
+      if (remIdMatch) {
+        const remId = parseInt(remIdMatch[1], 10);
+        const existing = await env.DB.prepare(
+          `SELECT r."id" FROM "Reminder" r JOIN "Note" n ON n."id" = r."noteId" WHERE r."id" = ? AND n."userId" = ?`
+        )
+          .bind(remId, userId)
+          .first();
+        if (!existing) return json({ error: "Reminder not found" }, 404, cors);
+
+        if (method === "PATCH") {
+          const body = await parseJsonBody<{
+            remindAt?: string;
+            message?: string;
+            fired?: boolean;
+          }>(request);
+          const sets: string[] = [];
+          const binds: unknown[] = [];
+          if (body.remindAt !== undefined) {
+            sets.push(`"remindAt" = ?`);
+            binds.push(new Date(body.remindAt).toISOString());
+          }
+          if (typeof body.message === "string") {
+            sets.push(`"message" = ?`);
+            binds.push(body.message.trim().slice(0, 300));
+          }
+          if (body.fired !== undefined) {
+            sets.push(`"fired" = ?`);
+            binds.push(body.fired ? 1 : 0);
+          }
+          if (sets.length > 0) {
+            binds.push(remId);
+            await env.DB.prepare(`UPDATE "Reminder" SET ${sets.join(", ")} WHERE "id" = ?`)
+              .bind(...binds)
+              .run();
+          }
+          const updated = await env.DB.prepare(`SELECT * FROM "Reminder" WHERE "id" = ?`)
+            .bind(remId)
+            .first<Record<string, unknown>>();
+          return json({ ...updated, fired: Boolean(updated?.fired) }, 200, cors);
+        }
+
+        if (method === "DELETE") {
+          await env.DB.prepare(`DELETE FROM "Reminder" WHERE "id" = ?`).bind(remId).run();
+          return json(null, 204, cors);
+        }
+      }
+
+      // Uploads (R2 presigning when R2 secrets are configured)
+      if (path === "/api/uploads/status" && method === "GET") {
+        return json(
+          {
+            configured: isR2Configured(env),
+            maxSizeBytes: MAX_FILE_SIZE_BYTES,
+            allowedTypes: ALLOWED_MIME_TYPES,
+          },
+          200,
+          cors
+        );
+      }
+
+      if (path === "/api/uploads/presign" && method === "POST") {
+        if (!isR2Configured(env)) {
+          return json(
+            {
+              error:
+                "Cloud storage (Cloudflare R2) is not enabled on this account yet. You can still insert images using https:// URLs.",
+            },
+            503,
+            cors
+          );
+        }
+
+        const body = await parseJsonBody<{
+          filename?: string;
+          contentType?: string;
+          sizeBytes?: number;
+        }>(request);
+
+        const filename = typeof body.filename === "string" ? body.filename.trim() : "";
+        const contentType = typeof body.contentType === "string" ? body.contentType : "";
+        const sizeBytes = Number(body.sizeBytes);
+
+        if (!filename || filename.length > 160) {
+          return json({ error: "Invalid filename" }, 400, cors);
+        }
+        if (!ALLOWED_MIME_TYPES.includes(contentType)) {
+          return json({ error: "Unsupported file type" }, 400, cors);
+        }
+        if (!Number.isFinite(sizeBytes) || sizeBytes <= 0 || sizeBytes > MAX_FILE_SIZE_BYTES) {
+          return json({ error: "File size exceeds 10 MB limit" }, 400, cors);
+        }
+
+        const key = `users/${userId}/${Date.now()}-${randomHex(6)}-${sanitizeFilename(filename)}`;
+        const presigned = await createPresignedPutUrl({
+          accountId: env.R2_ACCOUNT_ID,
+          accessKeyId: env.R2_ACCESS_KEY_ID!,
+          secretAccessKey: env.R2_SECRET_ACCESS_KEY!,
+          bucket: env.R2_BUCKET_NAME!,
+          publicUrl: env.R2_PUBLIC_URL,
+          endpoint: env.S3_ENDPOINT,
+          region: env.S3_REGION,
+          key,
+          contentType,
+          expiresIn: 300,
+        });
+        return json(presigned, 200, cors);
+      }
+
+      return json({ error: "Not found" }, 404, cors);
+    } catch (err) {
+      if (err instanceof Error && err.message === "PAYLOAD_TOO_LARGE") {
+        return json({ error: "Request body too large" }, 413, cors);
+      }
+      if (isUniqueConstraintError(err)) {
+        return json({ error: "Already exists" }, 409, cors);
+      }
+      console.error(
+        JSON.stringify({
+          level: "error",
+          path,
+          method,
+          error: err instanceof Error ? err.message : String(err),
+        })
+      );
+      return json({ error: "Internal server error" }, 500, cors);
+    }
+  },
+
+  async scheduled(
+    _controller: ScheduledController,
+    env: WorkerEnv,
+    ctx: ExecutionContext
+  ): Promise<void> {
+    const now = Date.now();
+    const oneWeekAgo = new Date(now - 7 * 24 * 60 * 60 * 1000).toISOString();
+    const thirtyDaysAgo = new Date(now - 30 * 24 * 60 * 60 * 1000).toISOString();
+
+    ctx.waitUntil(
+      Promise.all([
+        env.DB.prepare(
+          `UPDATE "Reminder" SET "fired" = 1 WHERE "fired" = 0 AND "remindAt" < ?`
+        )
+          .bind(oneWeekAgo)
+          .run(),
+        env.DB.prepare(
+          `DELETE FROM "Note" WHERE "isTrashed" = 1 AND "trashedAt" IS NOT NULL AND "trashedAt" < ?`
+        )
+          .bind(thirtyDaysAgo)
+          .run(),
+      ]).catch((err) => {
+        console.error(
+          JSON.stringify({
+            level: "error",
+            cron: true,
+            error: err instanceof Error ? err.message : String(err),
+          })
+        );
+      })
+    );
+  },
+};
