@@ -7,7 +7,13 @@ export const getTags = async (req: Request, res: Response) => {
     include: {
       _count: {
         select: {
-          notes: true,
+          notes: {
+            where: {
+              note: {
+                isTrashed: false,
+              },
+            },
+          },
         },
       },
     },
@@ -15,16 +21,18 @@ export const getTags = async (req: Request, res: Response) => {
   });
 
   const tagsWithCount = tags.map((tag) => ({
-    ...tag,
+    id: tag.id,
+    name: tag.name,
+    color: tag.color,
+    userId: tag.userId,
     noteCount: tag._count.notes,
-    _count: undefined,
   }));
 
   res.json(tagsWithCount);
 };
 
 export const createTag = async (req: Request, res: Response) => {
-  const { name, color = "#6366f1" } = req.body;
+  const { name, color } = req.body;
 
   const tag = await prisma.tag.create({
     data: {
@@ -34,14 +42,69 @@ export const createTag = async (req: Request, res: Response) => {
     },
   });
 
-  res.status(201).json(tag);
+  res.status(201).json({ ...tag, noteCount: 0 });
+};
+
+export const updateTag = async (req: Request, res: Response) => {
+  const id = parseInt(req.params.id, 10);
+  if (Number.isNaN(id)) {
+    return res.status(400).json({ error: "Invalid tag ID" });
+  }
+
+  const existing = await prisma.tag.findFirst({
+    where: { id, userId: req.userId },
+  });
+
+  if (!existing) {
+    return res.status(404).json({ error: "Tag not found" });
+  }
+
+  const { name, color } = req.body;
+  const updateData: Record<string, unknown> = {};
+  if (name !== undefined) updateData.name = name;
+  if (color !== undefined) updateData.color = color;
+
+  const tag = await prisma.tag.update({
+    where: { id },
+    data: updateData,
+    include: {
+      _count: {
+        select: {
+          notes: {
+            where: {
+              note: { isTrashed: false },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  res.json({
+    id: tag.id,
+    name: tag.name,
+    color: tag.color,
+    userId: tag.userId,
+    noteCount: tag._count.notes,
+  });
 };
 
 export const deleteTag = async (req: Request, res: Response) => {
-  const { id } = req.params;
+  const id = parseInt(req.params.id, 10);
+  if (Number.isNaN(id)) {
+    return res.status(400).json({ error: "Invalid tag ID" });
+  }
+
+  const existing = await prisma.tag.findFirst({
+    where: { id, userId: req.userId },
+  });
+
+  if (!existing) {
+    return res.status(404).json({ error: "Tag not found" });
+  }
 
   await prisma.tag.delete({
-    where: { id: parseInt(id) },
+    where: { id },
   });
 
   res.status(204).send();

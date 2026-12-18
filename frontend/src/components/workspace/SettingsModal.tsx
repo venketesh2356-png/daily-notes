@@ -1,0 +1,276 @@
+import { useState } from 'react';
+import toast from 'react-hot-toast';
+import { authApi } from '../../api/auth';
+import type { User } from '../../types';
+import {
+  DownloadIcon,
+  KeyIcon,
+  ShieldIcon,
+  TrashIcon,
+  XIcon,
+} from '../ui/Icons';
+
+interface SettingsModalProps {
+  open: boolean;
+  user: User;
+  onClose: () => void;
+  onAccountDeleted: () => void;
+}
+
+export default function SettingsModal({
+  open,
+  user,
+  onClose,
+  onAccountDeleted,
+}: SettingsModalProps) {
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [savingPassword, setSavingPassword] = useState(false);
+
+  const [exporting, setExporting] = useState(false);
+
+  const [deletePassword, setDeletePassword] = useState('');
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  if (!open) return null;
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newPassword.length < 6) {
+      toast.error('New password must be at least 6 characters');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      toast.error('New passwords do not match');
+      return;
+    }
+
+    setSavingPassword(true);
+    try {
+      await authApi.changePassword(currentPassword, newPassword);
+      toast.success('Password updated');
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+    } catch (err: unknown) {
+      const msg =
+        (err as { response?: { data?: { error?: string } } })?.response?.data
+          ?.error || 'Failed to update password';
+      toast.error(msg);
+    } finally {
+      setSavingPassword(false);
+    }
+  };
+
+  const handleExportAll = async () => {
+    setExporting(true);
+    try {
+      const data = await authApi.exportAllData();
+      const blob = new Blob([JSON.stringify(data, null, 2)], {
+        type: 'application/json;charset=utf-8',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `daily-notes-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      toast.success('Workspace backup downloaded');
+    } catch {
+      toast.error('Failed to export backup');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleDeleteAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deletePassword) return;
+    setDeleting(true);
+    try {
+      await authApi.deleteAccount(deletePassword);
+      toast.success('Account permanently deleted');
+      onAccountDeleted();
+    } catch (err: unknown) {
+      const msg =
+        (err as { response?: { data?: { error?: string } } })?.response?.data
+          ?.error || 'Failed to delete account';
+      toast.error(msg);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs"
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#161922] shadow-2xl"
+      >
+        <div className="px-6 py-4 border-b border-zinc-200/80 dark:border-zinc-800 flex items-center justify-between sticky top-0 bg-white dark:bg-[#161922] z-10">
+          <div>
+            <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+              Account & Workspace Settings
+            </h2>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">{user.email}</p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+          >
+            <XIcon size={16} />
+          </button>
+        </div>
+
+        <div className="p-6 space-y-6">
+          {/* Change Password */}
+          <section className="space-y-3">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+              <KeyIcon size={13} />
+              <span>Security & Password</span>
+            </div>
+
+            <form onSubmit={handleChangePassword} className="space-y-2.5">
+              <input
+                type="password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                required
+                placeholder="Current password"
+                className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700/80 bg-zinc-50/50 dark:bg-[#0f1117] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-indigo-500"
+              />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <input
+                  type="password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  required
+                  minLength={6}
+                  placeholder="New password (min 6 chars)"
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700/80 bg-zinc-50/50 dark:bg-[#0f1117] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-indigo-500"
+                />
+                <input
+                  type="password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  required
+                  minLength={6}
+                  placeholder="Confirm new password"
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700/80 bg-zinc-50/50 dark:bg-[#0f1117] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={savingPassword}
+                className="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium disabled:opacity-50"
+              >
+                {savingPassword ? 'Updating...' : 'Update Password'}
+              </button>
+            </form>
+          </section>
+
+          {/* Backup & Export */}
+          <section className="pt-5 border-t border-zinc-200/80 dark:border-zinc-800 space-y-2.5">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+              <DownloadIcon size={13} />
+              <span>Data Portability</span>
+            </div>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              Download a full JSON archive of your notebooks, tags, notes, checklists, and reminders.
+            </p>
+            <button
+              type="button"
+              onClick={handleExportAll}
+              disabled={exporting}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-medium text-zinc-800 dark:text-zinc-100 disabled:opacity-50"
+            >
+              <DownloadIcon size={13} />
+              <span>{exporting ? 'Preparing backup...' : 'Download JSON Backup'}</span>
+            </button>
+          </section>
+
+          {/* Privacy & Legal */}
+          <section className="pt-5 border-t border-zinc-200/80 dark:border-zinc-800 space-y-2">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+              <ShieldIcon size={13} />
+              <span>Privacy & Compliance</span>
+            </div>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+              Your notes and account credentials are stored privately with no third-party ad tracking.{' '}
+              <a
+                href="/privacy.html"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-indigo-600 dark:text-indigo-400 hover:underline font-medium"
+              >
+                Read Privacy Policy
+              </a>
+            </p>
+          </section>
+
+          {/* Danger Zone */}
+          <section className="pt-5 border-t border-rose-200/80 dark:border-rose-900/50 space-y-3">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-rose-600 dark:text-rose-400">
+              <TrashIcon size={13} />
+              <span>Danger Zone</span>
+            </div>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              Permanently delete your account and all notes, notebooks, tags, and reminders. This action cannot be undone.
+            </p>
+
+            {!confirmDeleteOpen ? (
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteOpen(true)}
+                className="px-3.5 py-2 rounded-lg border border-rose-300 dark:border-rose-800 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-xs font-medium"
+              >
+                Delete My Account...
+              </button>
+            ) : (
+              <form
+                onSubmit={handleDeleteAccount}
+                className="p-3 rounded-xl border border-rose-200 dark:border-rose-900/70 bg-rose-50/50 dark:bg-rose-950/20 space-y-2.5"
+              >
+                <input
+                  type="password"
+                  value={deletePassword}
+                  onChange={(e) => setDeletePassword(e.target.value)}
+                  required
+                  placeholder="Enter your password to confirm deletion"
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-rose-300 dark:border-rose-800 bg-white dark:bg-[#0f1117] text-zinc-900 dark:text-zinc-100 focus:outline-none"
+                />
+                <div className="flex items-center gap-2">
+                  <button
+                    type="submit"
+                    disabled={deleting}
+                    className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-medium disabled:opacity-50"
+                  >
+                    {deleting ? 'Deleting...' : 'Permanently Delete Account'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmDeleteOpen(false);
+                      setDeletePassword('');
+                    }}
+                    className="px-3 py-1.5 text-xs text-zinc-500 hover:text-zinc-700"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

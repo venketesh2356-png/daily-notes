@@ -1,0 +1,1167 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import toast from 'react-hot-toast';
+import { useUIStore } from '../../store/uiStore';
+import type { UpdateNotePayload } from '../../api/notes';
+import { uploadsApi } from '../../api/uploads';
+import type { ChecklistItem, Folder, Note, Tag } from '../../types';
+import {
+  exportNoteAsMarkdown,
+  getNoteTemplates,
+  getWordStats,
+  toLocalDateInputValue,
+} from '../../utils/templates';
+import type { NoteTemplate } from '../../utils/templates';
+import MarkdownPreview from './MarkdownPreview';
+import ChecklistPanel from './ChecklistPanel';
+import {
+  ArchiveIcon,
+  BellIcon,
+  BoldIcon,
+  CalendarIcon,
+  CheckIcon,
+  CheckSquareIcon,
+  ChevronLeftIcon,
+  CodeIcon,
+  ColumnsIcon,
+  CopyIcon,
+  DownloadIcon,
+  EditIcon,
+  EyeIcon,
+  FolderIcon,
+  HeadingIcon,
+  ImageIcon,
+  ItalicIcon,
+  LinkIcon,
+  ListIcon,
+  ListOrderedIcon,
+  MinusIcon,
+  PinIcon,
+  PlusIcon,
+  QuoteIcon,
+  RotateCcwIcon,
+  SmileIcon,
+  StarIcon,
+  StrikethroughIcon,
+  TableIcon,
+  TagIcon,
+  TrashIcon,
+  UploadIcon,
+  XIcon,
+} from '../ui/Icons';
+
+const PAGE_ICONS = ['📝', '☀️', '🚀', '💡', '📚', '✅', '🎯', '🔥', '🧠', '💼', '🌿', '⚡'];
+
+const COVER_OPTIONS = [
+  { id: null as string | null, label: 'None', className: 'bg-zinc-200 dark:bg-zinc-700' },
+  {
+    id: 'indigo',
+    label: 'Indigo',
+    className: 'bg-gradient-to-r from-indigo-500/80 via-violet-500/75 to-purple-500/80',
+  },
+  {
+    id: 'emerald',
+    label: 'Emerald',
+    className: 'bg-gradient-to-r from-emerald-500/80 via-teal-500/75 to-cyan-500/80',
+  },
+  {
+    id: 'amber',
+    label: 'Sunset',
+    className: 'bg-gradient-to-r from-amber-500/80 via-orange-500/75 to-rose-500/80',
+  },
+  {
+    id: 'slate',
+    label: 'Slate',
+    className: 'bg-gradient-to-r from-slate-600/80 via-zinc-600/75 to-stone-600/80',
+  },
+];
+
+function getCoverClass(coverColor: string | null): string | null {
+  const found = COVER_OPTIONS.find((c) => c.id === coverColor && c.id !== null);
+  return found ? found.className : null;
+}
+
+interface NoteEditorPaneProps {
+  note: Note | null;
+  folders: Folder[];
+  tags: Tag[];
+  onUpdateNote: (id: number, data: UpdateNotePayload) => Promise<void>;
+  onDuplicateNote: (id: number) => Promise<void>;
+  onTrashNote: (note: Note) => Promise<void>;
+  onRestoreNote: (note: Note) => Promise<void>;
+  onDeletePermanently: (note: Note) => Promise<void>;
+  onCreateTag: (name: string, color?: string) => Promise<Tag>;
+  onCreateReminder: (noteId: number, remindAt: string, message: string) => Promise<void>;
+  onDeleteReminder: (id: number) => Promise<void>;
+  onCreateNote: (template?: NoteTemplate) => void;
+  onBackMobile?: () => void;
+}
+
+export default function NoteEditorPane({
+  note,
+  folders,
+  tags,
+  onUpdateNote,
+  onDuplicateNote,
+  onTrashNote,
+  onRestoreNote,
+  onDeletePermanently,
+  onCreateTag,
+  onCreateReminder,
+  onDeleteReminder,
+  onCreateNote,
+  onBackMobile,
+}: NoteEditorPaneProps) {
+  const { editorMode, setEditorMode } = useUIStore();
+
+  const [title, setTitle] = useState('');
+  const [content, setContent] = useState('');
+  const [checklistItems, setChecklistItems] = useState<ChecklistItem[]>([]);
+  const [saveState, setSaveState] = useState<'saved' | 'saving' | 'dirty'>('saved');
+
+  const [showIconPicker, setShowIconPicker] = useState(false);
+  const [showCoverPicker, setShowCoverPicker] = useState(false);
+  const [showTagPopover, setShowTagPopover] = useState(false);
+  const [newTagInput, setNewTagInput] = useState('');
+  const [showReminderPopover, setShowReminderPopover] = useState(false);
+  const [reminderAt, setReminderAt] = useState('');
+  const [reminderMessage, setReminderMessage] = useState('');
+  const [showImagePopover, setShowImagePopover] = useState(false);
+  const [imageUrlInput, setImageUrlInput] = useState('');
+  const [imageAltInput, setImageAltInput] = useState('');
+  const [uploadingImage, setUploadingImage] = useState(false);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const saveTimerRef = useRef<number | null>(null);
+  const pendingPayloadRef = useRef<{ id: number; data: UpdateNotePayload } | null>(null);
+  const latestNoteIdRef = useRef<number | null>(null);
+
+  const flushPendingSave = useCallback(async () => {
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const pending = pendingPayloadRef.current;
+    if (!pending) return;
+    pendingPayloadRef.current = null;
+    setSaveState('saving');
+    try {
+      await onUpdateNote(pending.id, pending.data);
+      setSaveState('saved');
+    } catch {
+      setSaveState('dirty');
+    }
+  }, [onUpdateNote]);
+
+  // Sync local editor state when switching notes
+  useEffect(() => {
+    if (latestNoteIdRef.current !== (note?.id ?? null)) {
+      void flushPendingSave();
+      latestNoteIdRef.current = note?.id ?? null;
+      setTitle(note?.title ?? '');
+      setContent(note?.content ?? '');
+      setChecklistItems(note?.checklistItems ?? []);
+      setSaveState('saved');
+      setShowIconPicker(false);
+      setShowCoverPicker(false);
+      setShowTagPopover(false);
+      setShowReminderPopover(false);
+      setShowImagePopover(false);
+    }
+  }, [note?.id, note?.title, note?.content, note?.checklistItems, flushPendingSave]);
+
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+      }
+    };
+  }, []);
+
+  const scheduleSave = useCallback(
+    (noteId: number, patch: UpdateNotePayload) => {
+      const existing =
+        pendingPayloadRef.current && pendingPayloadRef.current.id === noteId
+          ? pendingPayloadRef.current.data
+          : {};
+      pendingPayloadRef.current = {
+        id: noteId,
+        data: { ...existing, ...patch },
+      };
+      setSaveState('dirty');
+
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+      }
+      saveTimerRef.current = window.setTimeout(() => {
+        void flushPendingSave();
+      }, 600);
+    },
+    [flushPendingSave]
+  );
+
+  const stats = useMemo(() => getWordStats(content), [content]);
+
+  if (!note) {
+    const templates = getNoteTemplates();
+    return (
+      <div className="flex-1 h-full flex items-center justify-center bg-white dark:bg-[#0f1117] p-8">
+        <div className="max-w-md w-full text-center space-y-5">
+          <div className="mx-auto w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 flex items-center justify-center text-2xl">
+            📝
+          </div>
+          <div>
+            <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+              Select a note or start a new page
+            </h3>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+              Use <kbd className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 font-mono text-[10px]">⌘K</kbd> anytime to search notes, switch views, or run quick actions.
+            </p>
+          </div>
+          <div className="grid grid-cols-2 gap-2 text-left">
+            {templates.map((tpl) => (
+              <button
+                key={tpl.id}
+                type="button"
+                onClick={() => onCreateNote(tpl)}
+                className="p-3 rounded-xl border border-zinc-200 dark:border-zinc-800 hover:border-indigo-300 dark:hover:border-indigo-700 hover:bg-zinc-50 dark:hover:bg-[#161922] transition-all"
+              >
+                <div className="text-lg mb-1">{tpl.icon}</div>
+                <div className="text-xs font-medium text-zinc-900 dark:text-zinc-100">
+                  {tpl.name}
+                </div>
+                <div className="text-[11px] text-zinc-400 line-clamp-1">
+                  {tpl.description}
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const isReadOnly = note.isTrashed;
+  const coverClass = getCoverClass(note.coverColor);
+  const selectedTagIds = new Set(note.tags.map((t) => t.tagId));
+  const activeReminders = note.reminders.filter((r) => !r.fired);
+
+  const handleTitleChange = (val: string) => {
+    setTitle(val);
+    scheduleSave(note.id, { title: val.trim() ? val : 'Untitled Note' });
+  };
+
+  const handleContentChange = (val: string) => {
+    setContent(val);
+    scheduleSave(note.id, { content: val });
+  };
+
+  const handleChecklistChange = (items: ChecklistItem[]) => {
+    setChecklistItems(items);
+    const cleanItems = items
+      .filter((item) => item.text.trim().length > 0)
+      .map((item, idx) => ({
+        text: item.text.trim(),
+        completed: item.completed,
+        position: idx,
+      }));
+    scheduleSave(note.id, { checklistItems: cleanItems });
+  };
+
+  const handleToggleMarkdownTask = (lineIndex: number) => {
+    if (isReadOnly) return;
+    const lines = content.split(/\r?\n/);
+    if (lineIndex < 0 || lineIndex >= lines.length) return;
+    const current = lines[lineIndex];
+    const toggled = current.replace(
+      /^(\s*[-*+]\s+\[)([ xX])(\])/,
+      (_m, p1: string, state: string, p3: string) =>
+        `${p1}${state.toLowerCase() === 'x' ? ' ' : 'x'}${p3}`
+    );
+    lines[lineIndex] = toggled;
+    handleContentChange(lines.join('\n'));
+  };
+
+  const wrapSelection = (prefix: string, suffix = '', placeholder = 'text') => {
+    if (isReadOnly) return;
+    const el = textareaRef.current;
+    if (!el) return;
+    const start = el.selectionStart;
+    const end = el.selectionEnd;
+    const selected = content.slice(start, end) || placeholder;
+    const next =
+      content.slice(0, start) + prefix + selected + suffix + content.slice(end);
+    handleContentChange(next);
+    window.requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(start + prefix.length, start + prefix.length + selected.length);
+    });
+  };
+
+  const insertLinePrefix = (prefix: string) => {
+    if (isReadOnly) return;
+    const el = textareaRef.current;
+    if (!el) return;
+    const start = el.selectionStart;
+    const lineStart = content.lastIndexOf('\n', start - 1) + 1;
+    const next = content.slice(0, lineStart) + prefix + content.slice(lineStart);
+    handleContentChange(next);
+    window.requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(start + prefix.length, start + prefix.length);
+    });
+  };
+
+  const insertBlock = (snippet: string) => {
+    if (isReadOnly) return;
+    const el = textareaRef.current;
+    if (!el) return;
+    const start = el.selectionStart;
+    const needsLeadingNewline = start > 0 && content[start - 1] !== '\n';
+    const insertion = (needsLeadingNewline ? '\n' : '') + snippet;
+    const next = content.slice(0, start) + insertion + content.slice(el.selectionEnd);
+    handleContentChange(next);
+    window.requestAnimationFrame(() => {
+      el.focus();
+      const cursor = start + insertion.length;
+      el.setSelectionRange(cursor, cursor);
+    });
+  };
+
+  const handleEditorKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (isReadOnly) return;
+    const isMod = e.metaKey || e.ctrlKey;
+
+    if (isMod && e.key.toLowerCase() === 'b') {
+      e.preventDefault();
+      wrapSelection('**', '**', 'bold');
+      return;
+    }
+    if (isMod && e.key.toLowerCase() === 'i') {
+      e.preventDefault();
+      wrapSelection('*', '*', 'italic');
+      return;
+    }
+    if (isMod && e.key.toLowerCase() === 'e') {
+      e.preventDefault();
+      wrapSelection('`', '`', 'code');
+      return;
+    }
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      const el = e.currentTarget;
+      const start = el.selectionStart;
+      const end = el.selectionEnd;
+      const next = content.slice(0, start) + '  ' + content.slice(end);
+      handleContentChange(next);
+      window.requestAnimationFrame(() => {
+        el.setSelectionRange(start + 2, start + 2);
+      });
+      return;
+    }
+    if (e.key === 'Enter') {
+      const el = e.currentTarget;
+      const start = el.selectionStart;
+      const lineStart = content.lastIndexOf('\n', start - 1) + 1;
+      const currentLine = content.slice(lineStart, start);
+
+      const taskMatch = /^(\s*[-*+]\s+\[[ xX]\]\s+)(.*)$/.exec(currentLine);
+      const bulletMatch = /^(\s*[-*+]\s+)(.*)$/.exec(currentLine);
+
+      if (taskMatch) {
+        e.preventDefault();
+        if (!taskMatch[2].trim()) {
+          // Empty task item -> clear prefix
+          const next = content.slice(0, lineStart) + content.slice(start);
+          handleContentChange(next);
+          window.requestAnimationFrame(() => el.setSelectionRange(lineStart, lineStart));
+        } else {
+          const prefix = `\n${taskMatch[1].replace(/\[[xX]\]/, '[ ]')}`;
+          const next = content.slice(0, start) + prefix + content.slice(el.selectionEnd);
+          handleContentChange(next);
+          window.requestAnimationFrame(() =>
+            el.setSelectionRange(start + prefix.length, start + prefix.length)
+          );
+        }
+      } else if (bulletMatch) {
+        e.preventDefault();
+        if (!bulletMatch[2].trim()) {
+          const next = content.slice(0, lineStart) + content.slice(start);
+          handleContentChange(next);
+          window.requestAnimationFrame(() => el.setSelectionRange(lineStart, lineStart));
+        } else {
+          const prefix = `\n${bulletMatch[1]}`;
+          const next = content.slice(0, start) + prefix + content.slice(el.selectionEnd);
+          handleContentChange(next);
+          window.requestAnimationFrame(() =>
+            el.setSelectionRange(start + prefix.length, start + prefix.length)
+          );
+        }
+      }
+    }
+  };
+
+  const handleToggleTag = async (tagId: number) => {
+    const nextIds = selectedTagIds.has(tagId)
+      ? Array.from(selectedTagIds).filter((id) => id !== tagId)
+      : [...Array.from(selectedTagIds), tagId];
+    await onUpdateNote(note.id, { tagIds: nextIds });
+  };
+
+  const handleAddInlineTag = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newTagInput.trim()) return;
+    const created = await onCreateTag(newTagInput.trim());
+    setNewTagInput('');
+    await onUpdateNote(note.id, {
+      tagIds: [...Array.from(selectedTagIds), created.id],
+    });
+  };
+
+  const handleAddReminder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reminderAt) return;
+    await onCreateReminder(note.id, new Date(reminderAt).toISOString(), reminderMessage);
+    setReminderAt('');
+    setReminderMessage('');
+  };
+
+  return (
+    <div className="flex-1 h-full flex flex-col bg-white dark:bg-[#0f1117] min-w-0">
+      {/* Top Toolbar */}
+      <header className="h-12 px-4 flex items-center justify-between gap-2 border-b border-zinc-200/80 dark:border-zinc-800/80 shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          {onBackMobile && (
+            <button
+              type="button"
+              onClick={onBackMobile}
+              className="md:hidden p-1.5 -ml-1 rounded-md text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+              title="Back to notes"
+            >
+              <ChevronLeftIcon size={16} />
+            </button>
+          )}
+          <span className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
+            {note.folder ? `${note.folder.icon} ${note.folder.name}` : 'Unfiled'}
+          </span>
+          <span className="text-zinc-300 dark:text-zinc-700">/</span>
+          <span
+            className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full ${
+              saveState === 'saving'
+                ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400'
+                : saveState === 'dirty'
+                ? 'bg-zinc-100 dark:bg-zinc-800 text-zinc-500'
+                : 'bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-600 dark:text-emerald-400'
+            }`}
+          >
+            {saveState === 'saving'
+              ? 'Saving...'
+              : saveState === 'dirty'
+              ? 'Editing'
+              : 'Saved'}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0">
+          {/* View Mode Segmented Control */}
+          <div className="hidden sm:flex items-center p-0.5 rounded-lg bg-zinc-100 dark:bg-[#161922] border border-zinc-200/70 dark:border-zinc-800 mr-1">
+            {(
+              [
+                { mode: 'edit', label: 'Write', icon: <EditIcon size={12} /> },
+                { mode: 'split', label: 'Split', icon: <ColumnsIcon size={12} /> },
+                { mode: 'preview', label: 'Preview', icon: <EyeIcon size={12} /> },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.mode}
+                type="button"
+                onClick={() => setEditorMode(opt.mode)}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition-colors ${
+                  editorMode === opt.mode
+                    ? 'bg-white dark:bg-[#232736] text-zinc-900 dark:text-zinc-100 shadow-xs'
+                    : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
+                }`}
+              >
+                {opt.icon}
+                <span>{opt.label}</span>
+              </button>
+            ))}
+          </div>
+
+          {!isReadOnly && (
+            <>
+              <button
+                type="button"
+                onClick={() => onUpdateNote(note.id, { isPinned: !note.isPinned })}
+                title={note.isPinned ? 'Unpin note' : 'Pin note'}
+                className={`p-1.5 rounded-md transition-colors ${
+                  note.isPinned
+                    ? 'text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40'
+                    : 'text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                }`}
+              >
+                <PinIcon size={15} filled={note.isPinned} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onUpdateNote(note.id, { isFavorite: !note.isFavorite })}
+                title={note.isFavorite ? 'Remove favorite' : 'Favorite'}
+                className={`p-1.5 rounded-md transition-colors ${
+                  note.isFavorite
+                    ? 'text-amber-500 bg-amber-50 dark:bg-amber-950/40'
+                    : 'text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                }`}
+              >
+                <StarIcon size={15} filled={note.isFavorite} />
+              </button>
+
+              {/* Reminder Popover */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowReminderPopover((v) => !v)}
+                  title="Reminders"
+                  className={`relative p-1.5 rounded-md transition-colors ${
+                    activeReminders.length > 0
+                      ? 'text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40'
+                      : 'text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                  }`}
+                >
+                  <BellIcon size={15} />
+                  {activeReminders.length > 0 && (
+                    <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-indigo-600 text-white text-[9px] flex items-center justify-center">
+                      {activeReminders.length}
+                    </span>
+                  )}
+                </button>
+
+                {showReminderPopover && (
+                  <div className="absolute right-0 top-full mt-2 w-72 z-40 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#161922] shadow-xl p-3 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                        Note Reminders
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowReminderPopover(false)}
+                        className="text-zinc-400 hover:text-zinc-600"
+                      >
+                        <XIcon size={13} />
+                      </button>
+                    </div>
+
+                    {activeReminders.length > 0 && (
+                      <div className="space-y-1.5 max-h-32 overflow-y-auto">
+                        {activeReminders.map((rem) => (
+                          <div
+                            key={rem.id}
+                            className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg bg-zinc-50 dark:bg-[#0f1117] text-xs"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-medium text-zinc-800 dark:text-zinc-200 truncate">
+                                {new Date(rem.remindAt).toLocaleString()}
+                              </div>
+                              {rem.message && (
+                                <div className="text-[11px] text-zinc-500 truncate">
+                                  {rem.message}
+                                </div>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => onDeleteReminder(rem.id)}
+                              className="text-zinc-400 hover:text-rose-500 shrink-0"
+                            >
+                              <TrashIcon size={12} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <form onSubmit={handleAddReminder} className="space-y-2 border-t border-zinc-200 dark:border-zinc-800 pt-2">
+                      <input
+                        type="datetime-local"
+                        value={reminderAt}
+                        onChange={(e) => setReminderAt(e.target.value)}
+                        required
+                        className="w-full px-2 py-1.5 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-transparent text-zinc-900 dark:text-zinc-100"
+                      />
+                      <input
+                        type="text"
+                        value={reminderMessage}
+                        onChange={(e) => setReminderMessage(e.target.value)}
+                        placeholder="Reminder message (optional)"
+                        className="w-full px-2 py-1.5 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-transparent text-zinc-900 dark:text-zinc-100"
+                      />
+                      <button
+                        type="submit"
+                        className="w-full py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium"
+                      >
+                        Set Reminder
+                      </button>
+                    </form>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => exportNoteAsMarkdown({ ...note, title, content, checklistItems })}
+                title="Export as Markdown (.md)"
+                className="p-1.5 rounded-md text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+              >
+                <DownloadIcon size={15} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onDuplicateNote(note.id)}
+                title="Duplicate note"
+                className="p-1.5 rounded-md text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+              >
+                <CopyIcon size={15} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onUpdateNote(note.id, { isArchived: !note.isArchived })}
+                title={note.isArchived ? 'Unarchive' : 'Archive'}
+                className={`p-1.5 rounded-md transition-colors ${
+                  note.isArchived
+                    ? 'text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40'
+                    : 'text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                }`}
+              >
+                <ArchiveIcon size={15} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onTrashNote(note)}
+                title="Move to trash"
+                className="p-1.5 rounded-md text-zinc-500 hover:text-rose-600 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+              >
+                <TrashIcon size={15} />
+              </button>
+            </>
+          )}
+        </div>
+      </header>
+
+      {/* Trash Banner */}
+      {isReadOnly && (
+        <div className="px-6 py-2.5 bg-rose-50 dark:bg-rose-950/40 border-b border-rose-200 dark:border-rose-900/60 flex items-center justify-between gap-3 shrink-0">
+          <span className="text-xs text-rose-700 dark:text-rose-300">
+            This note is in Trash. Restore it to make edits.
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onRestoreNote(note)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-zinc-800 dark:text-zinc-100 hover:bg-zinc-50"
+            >
+              <RotateCcwIcon size={12} />
+              <span>Restore</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onDeletePermanently(note)}
+              className="px-2.5 py-1 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-xs font-medium"
+            >
+              Delete Forever
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Cover Banner */}
+      {coverClass && <div className={`h-20 w-full shrink-0 ${coverClass}`} />}
+
+      {/* Page Header & Metadata */}
+      <div className="px-6 pt-5 pb-3 border-b border-zinc-200/70 dark:border-zinc-800/70 space-y-3 shrink-0">
+        {/* Icon + Cover Controls + Title */}
+        <div className="flex items-start gap-3">
+          <div className="relative">
+            <button
+              type="button"
+              disabled={isReadOnly}
+              onClick={() => setShowIconPicker((v) => !v)}
+              title="Change page icon"
+              className="h-9 w-9 rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50 dark:bg-[#161922] flex items-center justify-center text-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+            >
+              {note.icon ? note.icon : <SmileIcon size={16} className="text-zinc-400" />}
+            </button>
+
+            {showIconPicker && (
+              <div className="absolute left-0 top-full mt-1.5 z-30 w-52 p-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#161922] shadow-lg">
+                <div className="grid grid-cols-6 gap-1">
+                  {PAGE_ICONS.map((ic) => (
+                    <button
+                      key={ic}
+                      type="button"
+                      onClick={() => {
+                        setShowIconPicker(false);
+                        void onUpdateNote(note.id, { icon: ic });
+                      }}
+                      className="p-1.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 text-base"
+                    >
+                      {ic}
+                    </button>
+                  ))}
+                </div>
+                {note.icon && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowIconPicker(false);
+                      void onUpdateNote(note.id, { icon: null });
+                    }}
+                    className="mt-2 w-full py-1 text-[11px] text-zinc-500 hover:text-rose-500 border-t border-zinc-200 dark:border-zinc-800"
+                  >
+                    Remove icon
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="flex-1 min-w-0">
+            <input
+              type="text"
+              value={title}
+              disabled={isReadOnly}
+              onChange={(e) => handleTitleChange(e.target.value)}
+              placeholder="Untitled Note"
+              className="w-full bg-transparent text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50 placeholder:text-zinc-300 dark:placeholder:text-zinc-600 focus:outline-none"
+            />
+          </div>
+
+          {!isReadOnly && (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowCoverPicker((v) => !v)}
+                className="text-[11px] px-2 py-1 rounded-md text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+              >
+                {note.coverColor ? 'Cover' : '+ Cover'}
+              </button>
+              {showCoverPicker && (
+                <div className="absolute right-0 top-full mt-1 z-30 p-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#161922] shadow-lg flex items-center gap-1.5">
+                  {COVER_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id ?? 'none'}
+                      type="button"
+                      title={opt.label}
+                      onClick={() => {
+                        setShowCoverPicker(false);
+                        void onUpdateNote(note.id, { coverColor: opt.id });
+                      }}
+                      className={`w-6 h-6 rounded-md ${opt.className} ${
+                        note.coverColor === opt.id ? 'ring-2 ring-indigo-500 ring-offset-1' : ''
+                      }`}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Properties Strip: Folder, Note Date, Tags */}
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {/* Notebook Select */}
+          <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-zinc-100/80 dark:bg-[#161922] text-zinc-700 dark:text-zinc-300">
+            <FolderIcon size={12} className="text-zinc-400" />
+            <select
+              disabled={isReadOnly}
+              value={note.folderId ?? ''}
+              onChange={(e) =>
+                void onUpdateNote(note.id, {
+                  folderId: e.target.value ? parseInt(e.target.value, 10) : null,
+                })
+              }
+              className="bg-transparent text-xs focus:outline-none cursor-pointer"
+            >
+              <option value="" className="dark:bg-[#161922]">
+                Unfiled
+              </option>
+              {folders.map((f) => (
+                <option key={f.id} value={f.id} className="dark:bg-[#161922]">
+                  {f.icon} {f.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Note Date */}
+          <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-zinc-100/80 dark:bg-[#161922] text-zinc-700 dark:text-zinc-300">
+            <CalendarIcon size={12} className="text-zinc-400" />
+            <input
+              type="date"
+              disabled={isReadOnly}
+              value={toLocalDateInputValue(note.noteDate)}
+              onChange={(e) => {
+                if (!e.target.value) return;
+                void onUpdateNote(note.id, {
+                  noteDate: new Date(`${e.target.value}T12:00:00`).toISOString(),
+                });
+              }}
+              className="bg-transparent text-xs focus:outline-none"
+            />
+          </div>
+
+          {/* Tags */}
+          {note.tags.map((nt) => (
+            <span
+              key={nt.tagId}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800/80 text-zinc-700 dark:text-zinc-200 text-xs"
+            >
+              <span
+                className="w-1.5 h-1.5 rounded-full"
+                style={{ backgroundColor: nt.tag.color }}
+              />
+              <span>#{nt.tag.name}</span>
+              {!isReadOnly && (
+                <button
+                  type="button"
+                  onClick={() => void handleToggleTag(nt.tagId)}
+                  className="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+                >
+                  <XIcon size={11} />
+                </button>
+              )}
+            </span>
+          ))}
+
+          {!isReadOnly && (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowTagPopover((v) => !v)}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-dashed border-zinc-300 dark:border-zinc-700 text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 text-xs"
+              >
+                <TagIcon size={11} />
+                <span>Add tag</span>
+              </button>
+
+              {showTagPopover && (
+                <div className="absolute left-0 top-full mt-1.5 w-56 z-30 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#161922] shadow-xl p-2 space-y-2">
+                  <div className="max-h-36 overflow-y-auto space-y-0.5">
+                    {tags.map((t) => {
+                      const active = selectedTagIds.has(t.id);
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => void handleToggleTag(t.id)}
+                          className="w-full flex items-center justify-between px-2 py-1 rounded-md text-xs hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                        >
+                          <span className="flex items-center gap-2 truncate">
+                            <span
+                              className="w-2 h-2 rounded-full"
+                              style={{ backgroundColor: t.color }}
+                            />
+                            <span className="truncate">#{t.name}</span>
+                          </span>
+                          {active && <CheckIcon size={12} className="text-indigo-500" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <form
+                    onSubmit={handleAddInlineTag}
+                    className="flex gap-1 pt-1.5 border-t border-zinc-200 dark:border-zinc-800"
+                  >
+                    <input
+                      type="text"
+                      value={newTagInput}
+                      onChange={(e) => setNewTagInput(e.target.value)}
+                      placeholder="Create tag..."
+                      className="flex-1 px-2 py-1 text-xs rounded border border-zinc-200 dark:border-zinc-700 bg-transparent focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      className="px-2 py-1 rounded bg-indigo-600 text-white text-xs"
+                    >
+                      <PlusIcon size={12} />
+                    </button>
+                  </form>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Markdown Formatting Toolbar */}
+        {!isReadOnly && editorMode !== 'preview' && (
+          <div className="flex flex-wrap items-center gap-0.5 pt-1 text-zinc-500 dark:text-zinc-400">
+            <button
+              type="button"
+              onClick={() => insertLinePrefix('# ')}
+              title="Heading 1"
+              className="p-1.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100"
+            >
+              <HeadingIcon size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() => wrapSelection('**', '**', 'bold')}
+              title="Bold (⌘B)"
+              className="p-1.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100"
+            >
+              <BoldIcon size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() => wrapSelection('*', '*', 'italic')}
+              title="Italic (⌘I)"
+              className="p-1.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100"
+            >
+              <ItalicIcon size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() => wrapSelection('~~', '~~', 'strike')}
+              title="Strikethrough"
+              className="p-1.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100"
+            >
+              <StrikethroughIcon size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() => wrapSelection('`', '`', 'code')}
+              title="Inline code (⌘E)"
+              className="p-1.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100"
+            >
+              <CodeIcon size={14} />
+            </button>
+            <span className="w-px h-4 bg-zinc-200 dark:bg-zinc-800 mx-1" />
+            <button
+              type="button"
+              onClick={() => insertLinePrefix('- ')}
+              title="Bullet list"
+              className="p-1.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100"
+            >
+              <ListIcon size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() => insertLinePrefix('1. ')}
+              title="Numbered list"
+              className="p-1.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100"
+            >
+              <ListOrderedIcon size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() => insertLinePrefix('- [ ] ')}
+              title="Task checkbox"
+              className="p-1.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100"
+            >
+              <CheckSquareIcon size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() => insertLinePrefix('> ')}
+              title="Blockquote"
+              className="p-1.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100"
+            >
+              <QuoteIcon size={14} />
+            </button>
+            <span className="w-px h-4 bg-zinc-200 dark:bg-zinc-800 mx-1" />
+            <button
+              type="button"
+              onClick={() => wrapSelection('[', '](https://)', 'link text')}
+              title="Insert link"
+              className="p-1.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100"
+            >
+              <LinkIcon size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                insertBlock('| Column 1 | Column 2 |\n| --- | --- |\n| Cell | Cell |\n')
+              }
+              title="Insert table"
+              className="p-1.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100"
+            >
+              <TableIcon size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() => insertBlock('```ts\n// code here\n```\n')}
+              title="Code block"
+              className="px-1.5 py-1 rounded text-[11px] font-mono hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100"
+            >
+              {'{}'}
+            </button>
+            <button
+              type="button"
+              onClick={() => insertBlock('---\n')}
+              title="Divider"
+              className="p-1.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100"
+            >
+              <MinusIcon size={14} />
+            </button>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowImagePopover((v) => !v)}
+                title="Insert image"
+                className="p-1.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100"
+              >
+                <ImageIcon size={14} />
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  setUploadingImage(true);
+                  try {
+                    const publicUrl = await uploadsApi.uploadFile(file);
+                    const alt = file.name.replace(/\.[^.]+$/, '') || 'image';
+                    insertBlock(`![${alt}](${publicUrl})\n`);
+                    setShowImagePopover(false);
+                    toast.success('Image uploaded');
+                  } catch (err: unknown) {
+                    const msg =
+                      (err as { response?: { data?: { error?: string } } })
+                        ?.response?.data?.error ||
+                      (err instanceof Error ? err.message : 'Image upload failed');
+                    toast.error(msg);
+                  } finally {
+                    setUploadingImage(false);
+                  }
+                }}
+              />
+
+              {showImagePopover && (
+                <div className="absolute left-0 top-full mt-1.5 w-64 z-30 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#161922] shadow-xl p-3 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                      Insert Image
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowImagePopover(false)}
+                      className="text-zinc-400 hover:text-zinc-600"
+                    >
+                      <XIcon size={12} />
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={uploadingImage}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium disabled:opacity-50"
+                  >
+                    <UploadIcon size={13} />
+                    <span>{uploadingImage ? 'Uploading...' : 'Upload File (R2)'}</span>
+                  </button>
+
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!imageUrlInput.trim()) return;
+                      const alt = imageAltInput.trim() || 'image';
+                      insertBlock(`![${alt}](${imageUrlInput.trim()})\n`);
+                      setImageUrlInput('');
+                      setImageAltInput('');
+                      setShowImagePopover(false);
+                    }}
+                    className="space-y-1.5 pt-2 border-t border-zinc-200 dark:border-zinc-800"
+                  >
+                    <input
+                      type="url"
+                      value={imageUrlInput}
+                      onChange={(e) => setImageUrlInput(e.target.value)}
+                      placeholder="Or paste https:// image URL"
+                      className="w-full px-2 py-1 text-xs rounded border border-zinc-200 dark:border-zinc-700 bg-transparent text-zinc-900 dark:text-zinc-100 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={imageAltInput}
+                      onChange={(e) => setImageAltInput(e.target.value)}
+                      placeholder="Alt text (optional)"
+                      className="w-full px-2 py-1 text-xs rounded border border-zinc-200 dark:border-zinc-700 bg-transparent text-zinc-900 dark:text-zinc-100 focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      className="w-full py-1 rounded border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                    >
+                      Insert URL
+                    </button>
+                  </form>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Editor & Preview Split Area */}
+      <div className="flex-1 min-h-0 flex overflow-hidden">
+        {(editorMode === 'edit' || editorMode === 'split') && (
+          <div
+            className={`${
+              editorMode === 'split'
+                ? 'w-1/2 border-r border-zinc-200/70 dark:border-zinc-800/70'
+                : 'w-full'
+            } h-full flex flex-col`}
+          >
+            <textarea
+              ref={textareaRef}
+              value={content}
+              disabled={isReadOnly}
+              onChange={(e) => handleContentChange(e.target.value)}
+              onKeyDown={handleEditorKeyDown}
+              placeholder="Write in Markdown... Use # for headings, - [ ] for tasks, ``` for code blocks."
+              className="flex-1 w-full resize-none bg-transparent px-6 py-4 text-sm font-mono leading-relaxed text-zinc-800 dark:text-zinc-200 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none"
+            />
+          </div>
+        )}
+
+        {(editorMode === 'preview' || editorMode === 'split') && (
+          <div
+            className={`${
+              editorMode === 'split' ? 'w-1/2 hidden lg:block' : 'w-full'
+            } h-full overflow-y-auto px-6 py-4 bg-zinc-50/30 dark:bg-[#0d0f15]`}
+          >
+            <MarkdownPreview
+              content={content}
+              onToggleTask={isReadOnly ? undefined : handleToggleMarkdownTask}
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Checklist Panel */}
+      <ChecklistPanel
+        items={checklistItems}
+        disabled={isReadOnly}
+        onChange={handleChecklistChange}
+      />
+
+      {/* Footer Status Bar */}
+      <footer className="h-8 px-6 border-t border-zinc-200/70 dark:border-zinc-800/70 flex items-center justify-between text-[11px] text-zinc-400 dark:text-zinc-500 shrink-0">
+        <div className="flex items-center gap-4 tabular-nums">
+          <span>{stats.words} words</span>
+          <span>{stats.chars} chars</span>
+          {stats.readingMinutes > 0 && <span>{stats.readingMinutes} min read</span>}
+        </div>
+        <div>
+          Updated {new Date(note.updatedAt).toLocaleString()}
+        </div>
+      </footer>
+    </div>
+  );
+}

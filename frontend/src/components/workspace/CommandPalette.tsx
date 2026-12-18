@@ -1,0 +1,262 @@
+import { useMemo, useState } from 'react';
+import { useUIStore } from '../../store/uiStore';
+import type { Folder, Note, Tag } from '../../types';
+import { getNoteTemplates } from '../../utils/templates';
+import type { NoteTemplate } from '../../utils/templates';
+import {
+  ArchiveIcon,
+  CalendarIcon,
+  FileTextIcon,
+  MoonIcon,
+  PlusIcon,
+  SearchIcon,
+  SparklesIcon,
+  StarIcon,
+  SunIcon,
+  TrashIcon,
+} from '../ui/Icons';
+
+interface CommandItem {
+  id: string;
+  section: string;
+  label: string;
+  hint?: string;
+  icon: React.ReactNode;
+  onSelect: () => void;
+}
+
+interface CommandPaletteProps {
+  notes: Note[];
+  folders: Folder[];
+  tags: Tag[];
+  onCreateNote: (template?: NoteTemplate) => void;
+  onOpenNote: (note: Note) => void;
+}
+
+function CommandPaletteDialog({
+  notes,
+  folders,
+  tags,
+  onCreateNote,
+  onOpenNote,
+  onClose,
+}: CommandPaletteProps & { onClose: () => void }) {
+  const { setView, theme, toggleTheme } = useUIStore();
+  const [query, setQuery] = useState('');
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  const items = useMemo<CommandItem[]>(() => {
+    const templates = getNoteTemplates();
+    const dailyTpl = templates.find((t) => t.id === 'daily-journal');
+
+    const actions: CommandItem[] = [
+      {
+        id: 'act-new-note',
+        section: 'Actions',
+        label: 'Create New Note',
+        hint: 'Blank page',
+        icon: <PlusIcon size={14} />,
+        onSelect: () => onCreateNote(),
+      },
+      {
+        id: 'act-daily-journal',
+        section: 'Actions',
+        label: 'Create Daily Journal',
+        hint: 'Template',
+        icon: <SparklesIcon size={14} />,
+        onSelect: () => onCreateNote(dailyTpl),
+      },
+      {
+        id: 'act-toggle-theme',
+        section: 'Actions',
+        label: `Switch to ${theme === 'dark' ? 'Light' : 'Dark'} Mode`,
+        hint: 'Appearance',
+        icon: theme === 'dark' ? <SunIcon size={14} /> : <MoonIcon size={14} />,
+        onSelect: () => toggleTheme(),
+      },
+      {
+        id: 'nav-today',
+        section: 'Navigate',
+        label: 'Go to Today',
+        icon: <SparklesIcon size={14} />,
+        onSelect: () => setView('today'),
+      },
+      {
+        id: 'nav-all',
+        section: 'Navigate',
+        label: 'Go to All Notes',
+        icon: <FileTextIcon size={14} />,
+        onSelect: () => setView('all'),
+      },
+      {
+        id: 'nav-favorites',
+        section: 'Navigate',
+        label: 'Go to Favorites',
+        icon: <StarIcon size={14} />,
+        onSelect: () => setView('favorites'),
+      },
+      {
+        id: 'nav-calendar',
+        section: 'Navigate',
+        label: 'Go to Calendar',
+        icon: <CalendarIcon size={14} />,
+        onSelect: () => setView('calendar'),
+      },
+      {
+        id: 'nav-archive',
+        section: 'Navigate',
+        label: 'Go to Archive',
+        icon: <ArchiveIcon size={14} />,
+        onSelect: () => setView('archived'),
+      },
+      {
+        id: 'nav-trash',
+        section: 'Navigate',
+        label: 'Go to Trash',
+        icon: <TrashIcon size={14} />,
+        onSelect: () => setView('trash'),
+      },
+    ];
+
+    const folderItems: CommandItem[] = folders.map((f) => ({
+      id: `folder-${f.id}`,
+      section: 'Notebooks',
+      label: f.name,
+      hint: `${f.noteCount ?? 0} notes`,
+      icon: <span className="text-sm">{f.icon}</span>,
+      onSelect: () => setView('folder', { folderId: f.id }),
+    }));
+
+    const tagItems: CommandItem[] = tags.map((t) => ({
+      id: `tag-${t.id}`,
+      section: 'Tags',
+      label: `#${t.name}`,
+      hint: `${t.noteCount ?? 0} notes`,
+      icon: (
+        <span
+          className="w-2.5 h-2.5 rounded-full inline-block"
+          style={{ backgroundColor: t.color }}
+        />
+      ),
+      onSelect: () => setView('tag', { tagId: t.id }),
+    }));
+
+    const noteItems: CommandItem[] = notes.slice(0, 40).map((n) => ({
+      id: `note-${n.id}`,
+      section: 'Notes',
+      label: `${n.icon ? `${n.icon} ` : ''}${n.title}`,
+      hint: n.folder ? n.folder.name : 'Unfiled',
+      icon: <FileTextIcon size={14} />,
+      onSelect: () => onOpenNote(n),
+    }));
+
+    const all = [...actions, ...noteItems, ...folderItems, ...tagItems];
+    const q = query.trim().toLowerCase();
+    if (!q) return all.slice(0, 20);
+    return all
+      .filter(
+        (item) =>
+          item.label.toLowerCase().includes(q) ||
+          item.section.toLowerCase().includes(q) ||
+          (item.hint && item.hint.toLowerCase().includes(q))
+      )
+      .slice(0, 24);
+  }, [notes, folders, tags, query, theme, onCreateNote, onOpenNote, setView, toggleTheme]);
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      onClose();
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setActiveIndex((prev) => (items.length ? (prev + 1) % items.length : 0));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActiveIndex((prev) =>
+        items.length ? (prev - 1 + items.length) % items.length : 0
+      );
+    } else if (e.key === 'Enter' && items[activeIndex]) {
+      e.preventDefault();
+      items[activeIndex].onSelect();
+      onClose();
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center pt-[14vh] px-4 bg-black/40 backdrop-blur-xs"
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={handleKeyDown}
+        className="w-full max-w-xl rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#161922] shadow-2xl overflow-hidden"
+      >
+        <div className="flex items-center gap-2.5 px-4 py-3 border-b border-zinc-200/80 dark:border-zinc-800">
+          <SearchIcon size={16} className="text-zinc-400 shrink-0" />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setActiveIndex(0);
+            }}
+            placeholder="Search notes, notebooks, tags, or commands..."
+            autoFocus
+            className="flex-1 bg-transparent text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none"
+          />
+          <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-500">
+            ESC
+          </kbd>
+        </div>
+
+        <div className="max-h-80 overflow-y-auto p-2 space-y-0.5">
+          {items.length === 0 ? (
+            <div className="py-10 text-center text-xs text-zinc-400">
+              No matching commands or notes.
+            </div>
+          ) : (
+            items.map((item, idx) => {
+              const isSelected = idx === activeIndex;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onMouseEnter={() => setActiveIndex(idx)}
+                  onClick={() => {
+                    item.onSelect();
+                    onClose();
+                  }}
+                  className={`w-full flex items-center justify-between gap-3 px-3 py-2 rounded-xl text-left text-xs transition-colors ${
+                    isSelected
+                      ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-900 dark:text-indigo-100'
+                      : 'text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800/60'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <span className="text-zinc-400 shrink-0">{item.icon}</span>
+                    <span className="truncate font-medium">{item.label}</span>
+                  </span>
+                  <span className="text-[11px] text-zinc-400 shrink-0">
+                    {item.hint || item.section}
+                  </span>
+                </button>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function CommandPalette(props: CommandPaletteProps) {
+  const { commandPaletteOpen, setCommandPaletteOpen } = useUIStore();
+  if (!commandPaletteOpen) return null;
+  return (
+    <CommandPaletteDialog
+      {...props}
+      onClose={() => setCommandPaletteOpen(false)}
+    />
+  );
+}

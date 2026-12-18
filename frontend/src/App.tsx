@@ -1,378 +1,507 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import toast from 'react-hot-toast';
+import { authApi } from './api/auth';
+import { foldersApi } from './api/folders';
+import { notesApi } from './api/notes';
+import type { GetNotesParams, UpdateNotePayload } from './api/notes';
+import { remindersApi } from './api/reminders';
+import { tagsApi } from './api/tags';
+import CalendarView from './components/workspace/CalendarView';
+import CommandPalette from './components/workspace/CommandPalette';
+import MobileBottomNav from './components/workspace/MobileBottomNav';
+import NoteEditorPane from './components/editor/NoteEditorPane';
+import NoteListPane from './components/workspace/NoteListPane';
+import SettingsModal from './components/workspace/SettingsModal';
+import Sidebar from './components/workspace/Sidebar';
+import { useReminderPoller } from './hooks/useReminderPoller';
 import Login from './pages/Login';
-
-interface Note {
-  id: number;
-  title: string;
-  content: string;
-  createdAt: string;
-  noteDate: string;
-  tags: any[];
-}
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001/api';
+import { useUIStore } from './store/uiStore';
+import type { Note, Tag, User } from './types';
+import type { NoteTemplate } from './utils/templates';
 
 export default function App() {
-  const [authToken, setAuthToken] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [page, setPage] = useState('today');
-  const [showNewNoteForm, setShowNewNoteForm] = useState(false);
-  const [newNoteTitle, setNewNoteTitle] = useState('');
-  const [newNoteContent, setNewNoteContent] = useState('');
-  const [notes, setNotes] = useState<Note[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [editingNote, setEditingNote] = useState<Note | null>(null);
+  const queryClient = useQueryClient();
+  const [authToken, setAuthToken] = useState<string | null>(() =>
+    localStorage.getItem('authToken')
+  );
+  const [user, setUser] = useState<User | null>(null);
+  const [verifyingAuth, setVerifyingAuth] = useState<boolean>(() =>
+    Boolean(localStorage.getItem('authToken'))
+  );
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
-  // Check localStorage on component mount
+  const {
+    activeView,
+    activeFolderId,
+    activeTagId,
+    selectedNoteId,
+    setSelectedNoteId,
+    searchQuery,
+    sortBy,
+    setView,
+    toggleSidebar,
+    setCommandPaletteOpen,
+    commandPaletteOpen,
+  } = useUIStore();
+
+  // Verify stored token on mount and listen for 401 unauthorized events
   useEffect(() => {
-    const token = localStorage.getItem('authToken');
-    setAuthToken(token);
-    setIsLoading(false);
-  }, []);
+    const handleUnauthorized = () => {
+      setAuthToken(null);
+      setUser(null);
+      setVerifyingAuth(false);
+      queryClient.clear();
+    };
+    window.addEventListener('auth:unauthorized', handleUnauthorized);
 
-  if (isLoading) {
-    return <div className="min-h-screen flex items-center justify-center">Loading...</div>;
-  }
+    if (!authToken || user) {
+      return () => window.removeEventListener('auth:unauthorized', handleUnauthorized);
+    }
 
-  if (!authToken) {
-    return <Login onLogin={(token) => {
-      setAuthToken(token);
-      localStorage.setItem('authToken', token);
-    }} />;
-  }
+    let cancelled = false;
+    authApi
+      .verify()
+      .then((res) => {
+        if (!cancelled) {
+          setUser(res.user);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          localStorage.removeItem('authToken');
+          setAuthToken(null);
+          setUser(null);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setVerifyingAuth(false);
+      });
 
-  const getAuthHeaders = () => ({
-    'Content-Type': 'application/json',
-    'Authorization': `Bearer ${authToken}`,
+    return () => {
+      cancelled = true;
+      window.removeEventListener('auth:unauthorized', handleUnauthorized);
+    };
+  }, [authToken, user, queryClient]);
+
+  // Global keyboard shortcuts: Cmd/Ctrl+K (Command Palette) & Cmd/Ctrl+\ (Sidebar)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const isMod = e.metaKey || e.ctrlKey;
+      if (isMod && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandPaletteOpen(!commandPaletteOpen);
+      } else if (isMod && e.key === '\\') {
+        e.preventDefault();
+        toggleSidebar();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [commandPaletteOpen, setCommandPaletteOpen, toggleSidebar]);
+
+  const isAuthenticated = Boolean(authToken && user);
+
+  useReminderPoller(isAuthenticated, (noteId) => {
+    setView('all');
+    setSelectedNoteId(noteId);
   });
 
-  const fetchNotes = useCallback(async () => {
+  const notesQueryParams = useMemo<GetNotesParams>(() => {
+    const params: GetNotesParams = {
+      sort: sortBy,
+      limit: 150,
+    };
+    if (searchQuery.trim()) {
+      params.search = searchQuery.trim();
+    }
+    if (activeView === 'today') params.view = 'today';
+    else if (activeView === 'favorites') params.view = 'favorites';
+    else if (activeView === 'archived') params.view = 'archived';
+    else if (activeView === 'trash') params.view = 'trash';
+    else params.view = 'all';
+
+    if (activeView === 'folder' && activeFolderId !== null) {
+      params.folderId = activeFolderId;
+    }
+    if (activeView === 'tag' && activeTagId !== null) {
+      params.tagId = activeTagId;
+    }
+    return params;
+  }, [activeView, activeFolderId, activeTagId, searchQuery, sortBy]);
+
+  const { data: notes = [], isLoading: notesLoading } = useQuery({
+    queryKey: ['notes', notesQueryParams],
+    queryFn: () => notesApi.getNotes(notesQueryParams),
+    enabled: isAuthenticated && activeView !== 'calendar',
+  });
+
+  // Also fetch recent active notes for Command Palette quick search
+  const { data: allActiveNotes = [] } = useQuery({
+    queryKey: ['notes', 'palette'],
+    queryFn: () => notesApi.getNotes({ view: 'all', limit: 100 }),
+    enabled: isAuthenticated,
+  });
+
+  const { data: stats } = useQuery({
+    queryKey: ['notes', 'stats'],
+    queryFn: () => notesApi.getStats(),
+    enabled: isAuthenticated,
+  });
+
+  const { data: folders = [] } = useQuery({
+    queryKey: ['folders'],
+    queryFn: () => foldersApi.getFolders(),
+    enabled: isAuthenticated,
+  });
+
+  const { data: tags = [] } = useQuery({
+    queryKey: ['tags'],
+    queryFn: () => tagsApi.getTags(),
+    enabled: isAuthenticated,
+  });
+
+  const selectedNoteInList = useMemo(
+    () => notes.find((n) => n.id === selectedNoteId) ?? null,
+    [notes, selectedNoteId]
+  );
+
+  const { data: fetchedSelectedNote } = useQuery({
+    queryKey: ['note', selectedNoteId],
+    queryFn: () => notesApi.getNoteById(selectedNoteId!),
+    enabled: isAuthenticated && selectedNoteId !== null && !selectedNoteInList,
+  });
+
+  const selectedNote: Note | null = selectedNoteInList ?? fetchedSelectedNote ?? null;
+
+  const invalidateWorkspace = useCallback(async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['notes'] }),
+      queryClient.invalidateQueries({ queryKey: ['folders'] }),
+      queryClient.invalidateQueries({ queryKey: ['tags'] }),
+    ]);
+  }, [queryClient]);
+
+  const handleCreateNote = async (
+    template?: NoteTemplate,
+    customDateIso?: string
+  ) => {
     try {
-      setLoading(true);
-      let url = `${API_URL}/notes`;
-
-      if (page === 'today') {
-        url = `${API_URL}/notes/today`;
-      }
-
-      const response = await fetch(url, {
-        headers: getAuthHeaders(),
+      const created = await notesApi.createNote({
+        title: template?.title ?? 'Untitled Note',
+        content: template?.content ?? '',
+        icon: template?.icon ?? null,
+        noteDate: customDateIso ?? new Date().toISOString(),
+        folderId:
+          activeView === 'folder' && typeof activeFolderId === 'number'
+            ? activeFolderId
+            : null,
+        isFavorite: activeView === 'favorites',
+        tagIds:
+          activeView === 'tag' && activeTagId !== null ? [activeTagId] : [],
+        checklistItems: template?.checklistItems ?? [],
       });
-      const data = await response.json();
-      setNotes(data);
-    } catch (error) {
-      console.error('Error fetching notes:', error);
-      alert('Error loading notes');
-    } finally {
-      setLoading(false);
-    }
-  }, [page, authToken]);
 
-  // Fetch notes on page change
-  useEffect(() => {
-    if (authToken) {
-      fetchNotes();
+      if (activeView === 'calendar' || activeView === 'archived' || activeView === 'trash') {
+        setView('all');
+      }
+      setSelectedNoteId(created.id);
+      await invalidateWorkspace();
+      toast.success('Note created');
+    } catch {
+      toast.error('Failed to create note');
     }
-  }, [authToken, fetchNotes]);
+  };
 
-  const handleCreateNote = async () => {
-    if (!newNoteTitle.trim()) {
-      alert('Please enter a note title');
+  const handleUpdateNote = async (id: number, data: UpdateNotePayload) => {
+    try {
+      await notesApi.updateNote(id, data);
+      await invalidateWorkspace();
+      if (selectedNoteId === id) {
+        await queryClient.invalidateQueries({ queryKey: ['note', id] });
+      }
+    } catch {
+      toast.error('Failed to save changes');
+      throw new Error('Failed to update note');
+    }
+  };
+
+  const handleDuplicateNote = async (id: number) => {
+    try {
+      const copy = await notesApi.duplicateNote(id);
+      setSelectedNoteId(copy.id);
+      await invalidateWorkspace();
+      toast.success('Note duplicated');
+    } catch {
+      toast.error('Failed to duplicate note');
+    }
+  };
+
+  const handleTrashNote = async (note: Note) => {
+    try {
+      await notesApi.trashNote(note.id);
+      if (selectedNoteId === note.id) {
+        setSelectedNoteId(null);
+      }
+      await invalidateWorkspace();
+      toast.success('Moved to Trash');
+    } catch {
+      toast.error('Failed to move note to trash');
+    }
+  };
+
+  const handleRestoreNote = async (note: Note) => {
+    try {
+      await notesApi.restoreNote(note.id);
+      await invalidateWorkspace();
+      toast.success('Note restored');
+    } catch {
+      toast.error('Failed to restore note');
+    }
+  };
+
+  const handleDeletePermanently = async (note: Note) => {
+    if (!window.confirm(`Permanently delete "${note.title}"? This cannot be undone.`)) {
       return;
     }
-
     try {
-      const response = await fetch(`${API_URL}/notes`, {
-        method: 'POST',
-        headers: getAuthHeaders(),
-        body: JSON.stringify({
-          title: newNoteTitle,
-          content: newNoteContent,
-          noteDate: new Date().toISOString(),
-        }),
-      });
-
-      if (!response.ok) throw new Error('Failed to create note');
-
-      const newNote = await response.json();
-      setNotes([newNote, ...notes]);
-      setNewNoteTitle('');
-      setNewNoteContent('');
-      setShowNewNoteForm(false);
-      alert('Note created successfully!');
-    } catch (error) {
-      console.error('Error creating note:', error);
-      alert('Error creating note');
+      await notesApi.deleteNotePermanently(note.id);
+      if (selectedNoteId === note.id) {
+        setSelectedNoteId(null);
+      }
+      await invalidateWorkspace();
+      toast.success('Deleted permanently');
+    } catch {
+      toast.error('Failed to delete note');
     }
   };
 
-  const handleDeleteNote = async (id: number) => {
-    if (!confirm('Are you sure you want to delete this note?')) return;
-
+  const handleEmptyTrash = async () => {
+    if (!window.confirm('Permanently delete all notes in Trash? This cannot be undone.')) {
+      return;
+    }
     try {
-      const response = await fetch(`${API_URL}/notes/${id}`, {
-        method: 'DELETE',
-        headers: getAuthHeaders(),
-      });
-
-      if (!response.ok) throw new Error('Failed to delete note');
-
-      setNotes(notes.filter((n) => n.id !== id));
-      alert('Note deleted');
-    } catch (error) {
-      console.error('Error deleting note:', error);
-      alert('Error deleting note');
+      const res = await notesApi.emptyTrash();
+      setSelectedNoteId(null);
+      await invalidateWorkspace();
+      toast.success(`Deleted ${res.deletedCount} trashed notes`);
+    } catch {
+      toast.error('Failed to empty trash');
     }
   };
 
-  const handleUpdateNote = async (id: number) => {
-    if (!editingNote) return;
-
+  const handleCreateFolder = async (data: {
+    name: string;
+    icon: string;
+    color: string;
+  }) => {
     try {
-      const response = await fetch(`${API_URL}/notes/${id}`, {
-        method: 'PATCH',
-        headers: getAuthHeaders(),
-        body: JSON.stringify({
-          title: editingNote.title,
-          content: editingNote.content,
-        }),
-      });
-
-      if (!response.ok) throw new Error('Failed to update note');
-
-      const updated = await response.json();
-      setNotes(notes.map((n) => (n.id === id ? updated : n)));
-      setEditingNote(null);
-      alert('Note updated!');
-    } catch (error) {
-      console.error('Error updating note:', error);
-      alert('Error updating note');
+      const folder = await foldersApi.createFolder(data);
+      await queryClient.invalidateQueries({ queryKey: ['folders'] });
+      setView('folder', { folderId: folder.id });
+      toast.success('Notebook created');
+    } catch {
+      toast.error('Notebook name already exists or invalid');
     }
   };
 
-  const getPageTitle = () => {
-    switch (page) {
-      case 'today':
-        return "Today's Notes";
-      case 'all':
-        return 'All Notes';
-      case 'calendar':
-        return 'Calendar';
-      default:
-        return 'Daily Notes';
+  const handleDeleteFolder = async (id: number) => {
+    if (!window.confirm('Delete this notebook? Notes inside will become Unfiled.')) {
+      return;
+    }
+    try {
+      await foldersApi.deleteFolder(id);
+      if (activeView === 'folder' && activeFolderId === id) {
+        setView('all');
+      }
+      await invalidateWorkspace();
+      toast.success('Notebook deleted');
+    } catch {
+      toast.error('Failed to delete notebook');
     }
   };
 
-  const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    });
+  const handleCreateTag = async (name: string, color = '#6366f1'): Promise<Tag> => {
+    const tag = await tagsApi.createTag(name, color);
+    await queryClient.invalidateQueries({ queryKey: ['tags'] });
+    toast.success(`Tag #${tag.name} created`);
+    return tag;
   };
+
+  const handleDeleteTag = async (id: number) => {
+    try {
+      await tagsApi.deleteTag(id);
+      if (activeView === 'tag' && activeTagId === id) {
+        setView('all');
+      }
+      await invalidateWorkspace();
+      toast.success('Tag deleted');
+    } catch {
+      toast.error('Failed to delete tag');
+    }
+  };
+
+  const handleCreateReminder = async (
+    noteId: number,
+    remindAt: string,
+    message: string
+  ) => {
+    try {
+      await remindersApi.createReminder({ noteId, remindAt, message });
+      await invalidateWorkspace();
+      toast.success('Reminder scheduled');
+    } catch {
+      toast.error('Failed to create reminder');
+    }
+  };
+
+  const handleDeleteReminder = async (id: number) => {
+    try {
+      await remindersApi.deleteReminder(id);
+      await invalidateWorkspace();
+      toast.success('Reminder removed');
+    } catch {
+      toast.error('Failed to delete reminder');
+    }
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem('authToken');
+    setAuthToken(null);
+    setUser(null);
+    setSelectedNoteId(null);
+    queryClient.clear();
+  };
+
+  if (verifyingAuth) {
+    return (
+      <div className="h-screen flex items-center justify-center bg-[#f7f8fa] dark:bg-[#0f1117] text-xs text-zinc-500">
+        Loading workspace...
+      </div>
+    );
+  }
+
+  if (!authToken || !user) {
+    return (
+      <Login
+        onLogin={(token, loggedInUser) => {
+          setAuthToken(token);
+          setUser(loggedInUser);
+        }}
+      />
+    );
+  }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-indigo-50 to-blue-50">
-      <div className="flex h-screen">
-        {/* Sidebar */}
-        <div className="w-64 bg-white border-r border-gray-200 p-6 overflow-y-auto shadow-sm">
-          <h2 className="text-2xl font-bold text-gray-900 mb-8">Daily Notes</h2>
+    <div className="h-screen w-screen overflow-hidden flex bg-white dark:bg-[#0f1117] text-zinc-900 dark:text-zinc-100">
+      <Sidebar
+        user={user}
+        stats={stats}
+        folders={folders}
+        tags={tags}
+        onCreateNote={(tpl) => void handleCreateNote(tpl)}
+        onCreateFolder={handleCreateFolder}
+        onDeleteFolder={handleDeleteFolder}
+        onCreateTag={async (name, color) => {
+          await handleCreateTag(name, color);
+        }}
+        onDeleteTag={handleDeleteTag}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onLogout={handleLogout}
+      />
 
-          <nav className="space-y-2 mb-8">
-            <button
-              onClick={() => setPage('today')}
-              className={`w-full text-left block px-4 py-2 rounded-lg transition-colors ${
-                page === 'today'
-                  ? 'bg-indigo-100 text-indigo-700 font-medium'
-                  : 'hover:bg-gray-100 text-gray-700'
-              }`}
-            >
-              📅 Today
-            </button>
-            <button
-              onClick={() => setPage('all')}
-              className={`w-full text-left block px-4 py-2 rounded-lg transition-colors ${
-                page === 'all'
-                  ? 'bg-indigo-100 text-indigo-700 font-medium'
-                  : 'hover:bg-gray-100 text-gray-700'
-              }`}
-            >
-              📝 All Notes
-            </button>
-            <button
-              onClick={() => setPage('calendar')}
-              className={`w-full text-left block px-4 py-2 rounded-lg transition-colors ${
-                page === 'calendar'
-                  ? 'bg-indigo-100 text-indigo-700 font-medium'
-                  : 'hover:bg-gray-100 text-gray-700'
-              }`}
-            >
-              📆 Calendar
-            </button>
-          </nav>
+      <div
+        className={`flex-1 min-w-0 h-full flex overflow-hidden ${
+          !selectedNoteId || activeView === 'calendar' ? 'pb-14 md:pb-0' : ''
+        }`}
+      >
+      {activeView === 'calendar' ? (
+        <CalendarView
+          onOpenNote={(note) => {
+            setView('all');
+            setSelectedNoteId(note.id);
+          }}
+          onCreateNoteForDate={(dateIso) => void handleCreateNote(undefined, dateIso)}
+        />
+      ) : (
+        <div className="flex-1 min-w-0 h-full flex overflow-hidden">
+          <div
+            className={`${
+              selectedNoteId ? 'hidden md:flex' : 'flex'
+            } w-full md:w-auto h-full shrink-0`}
+          >
+            <NoteListPane
+              notes={notes}
+              folders={folders}
+              tags={tags}
+              loading={notesLoading}
+              onSelectNote={(id) => setSelectedNoteId(id)}
+              onCreateNote={() => void handleCreateNote()}
+              onTogglePin={(note) =>
+                void handleUpdateNote(note.id, { isPinned: !note.isPinned })
+              }
+              onToggleFavorite={(note) =>
+                void handleUpdateNote(note.id, { isFavorite: !note.isFavorite })
+              }
+              onToggleArchive={(note) =>
+                void handleUpdateNote(note.id, { isArchived: !note.isArchived })
+              }
+              onTrashNote={(note) => void handleTrashNote(note)}
+              onRestoreNote={(note) => void handleRestoreNote(note)}
+              onDeletePermanently={(note) => void handleDeletePermanently(note)}
+              onEmptyTrash={() => void handleEmptyTrash()}
+            />
+          </div>
 
-          <div>
-            <h3 className="text-sm font-semibold text-gray-600 uppercase mb-3">Tags</h3>
-            <p className="text-sm text-gray-500">{notes.length} notes</p>
+          <div
+            className={`${
+              selectedNoteId ? 'flex' : 'hidden md:flex'
+            } flex-1 min-w-0 h-full`}
+          >
+            <NoteEditorPane
+              note={selectedNote}
+              folders={folders}
+              tags={tags}
+              onUpdateNote={handleUpdateNote}
+              onDuplicateNote={handleDuplicateNote}
+              onTrashNote={handleTrashNote}
+              onRestoreNote={handleRestoreNote}
+              onDeletePermanently={handleDeletePermanently}
+              onCreateTag={handleCreateTag}
+              onCreateReminder={handleCreateReminder}
+              onDeleteReminder={handleDeleteReminder}
+              onCreateNote={(tpl) => void handleCreateNote(tpl)}
+              onBackMobile={() => setSelectedNoteId(null)}
+            />
           </div>
         </div>
-
-        {/* Main Content */}
-        <div className="flex-1 flex flex-col">
-          {/* Header */}
-          <header className="bg-white border-b border-gray-200 px-6 py-4 shadow-sm flex justify-between items-center">
-            <h1 className="text-3xl font-bold text-gray-900">{getPageTitle()}</h1>
-            <button
-              onClick={() => {
-                localStorage.removeItem('authToken');
-                setAuthToken(null);
-              }}
-              className="text-gray-600 hover:text-gray-900 font-medium"
-            >
-              Logout
-            </button>
-          </header>
-
-          {/* Content */}
-          <main className="flex-1 p-6 overflow-auto">
-            {(page === 'today' || page === 'all') && (
-              <>
-                <div className="flex justify-between items-center mb-6">
-                  <h2 className="text-2xl font-bold text-gray-900">{formatDate(new Date().toISOString())}</h2>
-                  <button
-                    onClick={() => setShowNewNoteForm(!showNewNoteForm)}
-                    className="bg-indigo-600 text-white px-6 py-2 rounded-lg hover:bg-indigo-700 font-medium transition-colors"
-                  >
-                    + New Note
-                  </button>
-                </div>
-
-                {showNewNoteForm && (
-                  <div className="bg-white rounded-lg border border-gray-200 p-6 mb-6">
-                    <h3 className="text-lg font-semibold mb-4">Create New Note</h3>
-                    <input
-                      type="text"
-                      placeholder="Note title..."
-                      value={newNoteTitle}
-                      onChange={(e) => setNewNoteTitle(e.target.value)}
-                      className="w-full px-4 py-2 border border-gray-200 rounded-lg mb-4 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                    />
-                    <textarea
-                      placeholder="Note content..."
-                      value={newNoteContent}
-                      onChange={(e) => setNewNoteContent(e.target.value)}
-                      className="w-full px-4 py-2 border border-gray-200 rounded-lg mb-4 h-24 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                    />
-                    <div className="flex gap-2">
-                      <button
-                        onClick={handleCreateNote}
-                        className="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700 font-medium"
-                      >
-                        Save Note
-                      </button>
-                      <button
-                        onClick={() => {
-                          setShowNewNoteForm(false);
-                          setNewNoteTitle('');
-                          setNewNoteContent('');
-                        }}
-                        className="bg-gray-200 text-gray-700 px-4 py-2 rounded-lg hover:bg-gray-300 font-medium"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {loading ? (
-                  <p className="text-gray-600">Loading notes...</p>
-                ) : notes.length === 0 ? (
-                  <div className="bg-blue-50 rounded-lg border border-blue-200 p-6 text-center">
-                    <p className="text-gray-600">
-                      No notes yet. Click "+ New Note" to create one!
-                    </p>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                    {notes.map((note) => (
-                      <div
-                        key={note.id}
-                        className="bg-white rounded-lg border border-gray-200 p-4 hover:shadow-lg transition-shadow"
-                      >
-                        <h3 className="font-bold text-lg text-gray-900 mb-2">{note.title}</h3>
-                        <p className="text-gray-600 text-sm mb-4">
-                          {note.content.substring(0, 100)}
-                          {note.content.length > 100 ? '...' : ''}
-                        </p>
-                        <div className="text-xs text-gray-500 mb-4">
-                          Created: {formatDate(note.createdAt)}
-                        </div>
-                        <div className="flex gap-2">
-                          <button
-                            onClick={() => setEditingNote(note)}
-                            className="flex-1 text-sm bg-blue-50 text-blue-600 px-3 py-1 rounded hover:bg-blue-100"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            onClick={() => handleDeleteNote(note.id)}
-                            className="flex-1 text-sm bg-red-50 text-red-600 px-3 py-1 rounded hover:bg-red-100"
-                          >
-                            Delete
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </>
-            )}
-
-            {page === 'calendar' && (
-              <div className="text-gray-600">
-                <p className="text-lg">Calendar view coming soon...</p>
-              </div>
-            )}
-
-            {editingNote && (
-              <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-                <div className="bg-white rounded-lg p-6 max-w-2xl w-full">
-                  <h3 className="text-xl font-bold mb-4">Edit Note</h3>
-                  <input
-                    type="text"
-                    value={editingNote.title}
-                    onChange={(e) =>
-                      setEditingNote({ ...editingNote, title: e.target.value })
-                    }
-                    className="w-full px-4 py-2 border border-gray-200 rounded-lg mb-4 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
-                  <textarea
-                    value={editingNote.content}
-                    onChange={(e) =>
-                      setEditingNote({ ...editingNote, content: e.target.value })
-                    }
-                    className="w-full px-4 py-2 border border-gray-200 rounded-lg mb-4 h-32 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
-                  <div className="flex gap-2">
-                    <button
-                      onClick={() => handleUpdateNote(editingNote.id)}
-                      className="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700"
-                    >
-                      Save Changes
-                    </button>
-                    <button
-                      onClick={() => setEditingNote(null)}
-                      className="bg-gray-200 text-gray-700 px-4 py-2 rounded-lg hover:bg-gray-300"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-          </main>
-        </div>
+      )}
       </div>
+
+      {(!selectedNoteId || activeView === 'calendar') && (
+        <MobileBottomNav onCreateNote={() => void handleCreateNote()} />
+      )}
+
+      <SettingsModal
+        open={settingsOpen}
+        user={user}
+        onClose={() => setSettingsOpen(false)}
+        onAccountDeleted={() => {
+          setSettingsOpen(false);
+          handleLogout();
+        }}
+      />
+
+      <CommandPalette
+        notes={allActiveNotes}
+        folders={folders}
+        tags={tags}
+        onCreateNote={(tpl) => void handleCreateNote(tpl)}
+        onOpenNote={(note) => {
+          setView('all');
+          setSelectedNoteId(note.id);
+        }}
+      />
     </div>
   );
 }

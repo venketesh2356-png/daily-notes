@@ -1,73 +1,93 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import client from './client.js';
-import type { Note, CreateNoteRequest, UpdateNoteRequest } from '../types/index.js';
+import client from './client';
+import type { ChecklistItem, Note, NoteStats, SortOption } from '../types';
 
-export const useNotes = (params?: Record<string, any>) => {
-  return useQuery({
-    queryKey: ['notes', params],
-    queryFn: async () => {
-      const { data } = await client.get('/notes', { params });
-      return data as Note[];
-    },
-  });
-};
+export interface GetNotesParams {
+  view?: 'all' | 'today' | 'favorites' | 'archived' | 'trash';
+  folderId?: number | 'unfiled';
+  tagId?: number;
+  search?: string;
+  date?: string;
+  month?: string;
+  sort?: SortOption;
+  page?: number;
+  limit?: number;
+}
 
-export const useNotesForToday = () => {
-  return useQuery({
-    queryKey: ['notes', 'today'],
-    queryFn: async () => {
-      const { data } = await client.get('/notes/today');
-      return data as Note[];
-    },
-  });
-};
+export interface CreateNotePayload {
+  title?: string;
+  content?: string;
+  noteDate?: string;
+  folderId?: number | null;
+  icon?: string | null;
+  coverColor?: string | null;
+  isPinned?: boolean;
+  isFavorite?: boolean;
+  tagIds?: number[];
+  checklistItems?: ChecklistItem[];
+}
 
-export const useNote = (id: number) => {
-  return useQuery({
-    queryKey: ['notes', id],
-    queryFn: async () => {
-      const { data } = await client.get(`/notes/${id}`);
-      return data as Note;
-    },
-    enabled: !!id,
-  });
-};
+export interface UpdateNotePayload {
+  title?: string;
+  content?: string;
+  noteDate?: string;
+  folderId?: number | null;
+  icon?: string | null;
+  coverColor?: string | null;
+  isPinned?: boolean;
+  isFavorite?: boolean;
+  isArchived?: boolean;
+  isTrashed?: boolean;
+  tagIds?: number[];
+  checklistItems?: ChecklistItem[];
+}
 
-export const useCreateNote = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (request: CreateNoteRequest) => {
-      const { data } = await client.post('/notes', request);
-      return data as Note;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['notes'] });
-    },
-  });
-};
+export const notesApi = {
+  getStats: async (): Promise<NoteStats> => {
+    const res = await client.get<NoteStats>('/notes/stats');
+    return res.data;
+  },
 
-export const useUpdateNote = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ id, ...request }: UpdateNoteRequest & { id: number }) => {
-      const { data } = await client.patch(`/notes/${id}`, request);
-      return data as Note;
-    },
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: ['notes'] });
-      queryClient.invalidateQueries({ queryKey: ['notes', variables.id] });
-    },
-  });
-};
+  getNotes: async (params?: GetNotesParams): Promise<Note[]> => {
+    const res = await client.get<Note[]>('/notes', { params });
+    return res.data;
+  },
 
-export const useDeleteNote = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: number) => {
-      await client.delete(`/notes/${id}`);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['notes'] });
-    },
-  });
+  getNoteById: async (id: number): Promise<Note> => {
+    const res = await client.get<Note>(`/notes/${id}`);
+    return res.data;
+  },
+
+  createNote: async (data: CreateNotePayload): Promise<Note> => {
+    const res = await client.post<Note>('/notes', data);
+    return res.data;
+  },
+
+  updateNote: async (id: number, data: UpdateNotePayload): Promise<Note> => {
+    const res = await client.patch<Note>(`/notes/${id}`, data);
+    return res.data;
+  },
+
+  duplicateNote: async (id: number): Promise<Note> => {
+    const res = await client.post<Note>(`/notes/${id}/duplicate`);
+    return res.data;
+  },
+
+  trashNote: async (id: number): Promise<Note> => {
+    const res = await client.post<Note>(`/notes/${id}/trash`);
+    return res.data;
+  },
+
+  restoreNote: async (id: number): Promise<Note> => {
+    const res = await client.post<Note>(`/notes/${id}/restore`);
+    return res.data;
+  },
+
+  deleteNotePermanently: async (id: number): Promise<void> => {
+    await client.delete(`/notes/${id}`);
+  },
+
+  emptyTrash: async (): Promise<{ deletedCount: number }> => {
+    const res = await client.delete<{ deletedCount: number }>('/notes/trash');
+    return res.data;
+  },
 };

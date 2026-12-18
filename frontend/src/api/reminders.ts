@@ -1,67 +1,40 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import client from './client.js';
-import type { Reminder } from '../types/index.js';
+import client from './client';
+import type { Reminder } from '../types';
 
-export const useDueReminders = () => {
-  return useQuery({
-    queryKey: ['reminders', 'due'],
-    queryFn: async () => {
-      const { data } = await client.get('/reminders/due');
-      return data as Reminder[];
-    },
-  });
-};
+export const remindersApi = {
+  getReminders: async (): Promise<Reminder[]> => {
+    const res = await client.get<Reminder[]>('/reminders');
+    return res.data;
+  },
 
-export const useCreateReminder = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (request: { noteId: number; remindAt: string; message?: string }) => {
-      const { data } = await client.post('/reminders', request);
-      return data as Reminder;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['notes'] });
-      queryClient.invalidateQueries({ queryKey: ['reminders'] });
-    },
-  });
-};
+  getDueReminders: async (): Promise<Reminder[]> => {
+    const res = await client.get<Reminder[]>('/reminders/due');
+    return res.data;
+  },
 
-export const useUpdateReminder = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ id, ...request }: { id: number; remindAt?: string; message?: string }) => {
-      const { data } = await client.patch(`/reminders/${id}`, request);
-      return data as Reminder;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['notes'] });
-      queryClient.invalidateQueries({ queryKey: ['reminders'] });
-    },
-  });
-};
+  createReminder: async (data: {
+    noteId: number;
+    remindAt: string;
+    message?: string;
+  }): Promise<Reminder> => {
+    const res = await client.post<Reminder>('/reminders', data);
+    return res.data;
+  },
 
-export const useDeleteReminder = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: number) => {
-      await client.delete(`/reminders/${id}`);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['notes'] });
-      queryClient.invalidateQueries({ queryKey: ['reminders'] });
-    },
-  });
-};
+  updateReminder: async (
+    id: number,
+    data: { remindAt?: string; message?: string; fired?: boolean }
+  ): Promise<Reminder> => {
+    const res = await client.patch<Reminder>(`/reminders/${id}`, data);
+    return res.data;
+  },
 
-export const useAcknowledgeReminder = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: number) => {
-      const { data } = await client.post(`/reminders/${id}/acknowledge`);
-      return data as Reminder;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['reminders'] });
-    },
-  });
+  deleteReminder: async (id: number): Promise<void> => {
+    await client.delete(`/reminders/${id}`);
+  },
+
+  acknowledgeReminder: async (id: number): Promise<Reminder> => {
+    const res = await client.post<Reminder>(`/reminders/${id}/acknowledge`);
+    return res.data;
+  },
 };

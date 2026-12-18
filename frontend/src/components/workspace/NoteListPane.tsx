@@ -1,0 +1,406 @@
+import { useUIStore } from '../../store/uiStore';
+import type { Folder, Note, SortOption, Tag } from '../../types';
+import { formatRelativeTime, stripMarkdown } from '../../utils/templates';
+import {
+  ArchiveIcon,
+  BellIcon,
+  CheckSquareIcon,
+  PanelLeftIcon,
+  PinIcon,
+  PlusIcon,
+  RotateCcwIcon,
+  SearchIcon,
+  StarIcon,
+  TrashIcon,
+  XIcon,
+} from '../ui/Icons';
+
+interface NoteListPaneProps {
+  notes: Note[];
+  folders: Folder[];
+  tags: Tag[];
+  loading: boolean;
+  onSelectNote: (id: number) => void;
+  onCreateNote: () => void;
+  onTogglePin: (note: Note) => void;
+  onToggleFavorite: (note: Note) => void;
+  onToggleArchive: (note: Note) => void;
+  onTrashNote: (note: Note) => void;
+  onRestoreNote: (note: Note) => void;
+  onDeletePermanently: (note: Note) => void;
+  onEmptyTrash: () => void;
+}
+
+export default function NoteListPane({
+  notes,
+  folders,
+  tags,
+  loading,
+  onSelectNote,
+  onCreateNote,
+  onTogglePin,
+  onToggleFavorite,
+  onToggleArchive,
+  onTrashNote,
+  onRestoreNote,
+  onDeletePermanently,
+  onEmptyTrash,
+}: NoteListPaneProps) {
+  const {
+    activeView,
+    activeFolderId,
+    activeTagId,
+    selectedNoteId,
+    searchQuery,
+    setSearchQuery,
+    sortBy,
+    setSortBy,
+    sidebarCollapsed,
+    toggleSidebar,
+    setMobileSidebarOpen,
+  } = useUIStore();
+
+  const getHeaderTitle = (): string => {
+    switch (activeView) {
+      case 'today':
+        return 'Today';
+      case 'all':
+        return 'All Notes';
+      case 'favorites':
+        return 'Favorites';
+      case 'archived':
+        return 'Archive';
+      case 'trash':
+        return 'Trash';
+      case 'folder': {
+        if (activeFolderId === 'unfiled') return 'Unfiled';
+        const folder = folders.find((f) => f.id === activeFolderId);
+        return folder ? `${folder.icon} ${folder.name}` : 'Notebook';
+      }
+      case 'tag': {
+        const tag = tags.find((t) => t.id === activeTagId);
+        return tag ? `#${tag.name}` : 'Tag';
+      }
+      default:
+        return 'Notes';
+    }
+  };
+
+  const pinnedNotes = activeView === 'trash' ? [] : notes.filter((n) => n.isPinned);
+  const regularNotes = activeView === 'trash' ? notes : notes.filter((n) => !n.isPinned);
+
+  const renderNoteCard = (note: Note) => {
+    const isSelected = selectedNoteId === note.id;
+    const snippet = stripMarkdown(note.content);
+    const totalChecklist = note.checklistItems?.length ?? 0;
+    const completedChecklist =
+      note.checklistItems?.filter((c) => c.completed).length ?? 0;
+    const activeReminders =
+      note.reminders?.filter((r) => !r.fired).length ?? 0;
+
+    return (
+      <div
+        key={note.id}
+        onClick={() => onSelectNote(note.id)}
+        className={`group relative px-3 py-2.5 rounded-xl cursor-pointer transition-all border ${
+          isSelected
+            ? 'bg-indigo-50/70 dark:bg-indigo-950/35 border-indigo-200 dark:border-indigo-800/70 shadow-xs'
+            : 'bg-transparent border-transparent hover:bg-zinc-100/80 dark:hover:bg-zinc-800/50'
+        }`}
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            {note.icon && <span className="text-sm leading-none shrink-0">{note.icon}</span>}
+            <h3 className="text-[13px] font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+              {note.title || 'Untitled Note'}
+            </h3>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            {note.isFavorite && (
+              <StarIcon size={12} filled className="text-amber-500" />
+            )}
+            <span className="text-[11px] text-zinc-400 dark:text-zinc-500">
+              {formatRelativeTime(note.updatedAt)}
+            </span>
+          </div>
+        </div>
+
+        <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400 line-clamp-2 leading-relaxed">
+          {snippet || 'Empty note'}
+        </p>
+
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <div className="flex items-center flex-wrap gap-1 min-w-0">
+            {note.folder && (
+              <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 truncate max-w-[100px]">
+                <span>{note.folder.icon}</span>
+                <span className="truncate">{note.folder.name}</span>
+              </span>
+            )}
+            {note.tags.slice(0, 2).map((nt) => (
+              <span
+                key={nt.tagId}
+                className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800/80 text-zinc-600 dark:text-zinc-300"
+              >
+                <span
+                  className="w-1.5 h-1.5 rounded-full"
+                  style={{ backgroundColor: nt.tag.color }}
+                />
+                #{nt.tag.name}
+              </span>
+            ))}
+            {note.tags.length > 2 && (
+              <span className="text-[10px] text-zinc-400">+{note.tags.length - 2}</span>
+            )}
+            {totalChecklist > 0 && (
+              <span className="inline-flex items-center gap-0.5 text-[10px] text-zinc-500 dark:text-zinc-400">
+                <CheckSquareIcon size={11} />
+                {completedChecklist}/{totalChecklist}
+              </span>
+            )}
+            {activeReminders > 0 && (
+              <span className="inline-flex items-center text-[10px] text-indigo-500">
+                <BellIcon size={11} />
+              </span>
+            )}
+          </div>
+
+          {/* Hover quick actions */}
+          <div
+            className="hidden group-hover:flex items-center gap-0.5 bg-white/90 dark:bg-[#1a1d27]/95 rounded-md px-1 py-0.5 border border-zinc-200/80 dark:border-zinc-700/70 shadow-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {activeView === 'trash' ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onRestoreNote(note)}
+                  title="Restore note"
+                  className="p-1 rounded text-zinc-500 hover:text-emerald-600 dark:hover:text-emerald-400"
+                >
+                  <RotateCcwIcon size={12} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onDeletePermanently(note)}
+                  title="Delete permanently"
+                  className="p-1 rounded text-zinc-500 hover:text-rose-600 dark:hover:text-rose-400"
+                >
+                  <TrashIcon size={12} />
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onTogglePin(note)}
+                  title={note.isPinned ? 'Unpin' : 'Pin'}
+                  className={`p-1 rounded ${
+                    note.isPinned
+                      ? 'text-indigo-600 dark:text-indigo-400'
+                      : 'text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
+                  }`}
+                >
+                  <PinIcon size={12} filled={note.isPinned} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onToggleFavorite(note)}
+                  title={note.isFavorite ? 'Remove favorite' : 'Favorite'}
+                  className={`p-1 rounded ${
+                    note.isFavorite
+                      ? 'text-amber-500'
+                      : 'text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
+                  }`}
+                >
+                  <StarIcon size={12} filled={note.isFavorite} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onToggleArchive(note)}
+                  title={note.isArchived ? 'Unarchive' : 'Archive'}
+                  className="p-1 rounded text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+                >
+                  <ArchiveIcon size={12} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onTrashNote(note)}
+                  title="Move to trash"
+                  className="p-1 rounded text-zinc-400 hover:text-rose-600"
+                >
+                  <TrashIcon size={12} />
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <section className="w-full md:w-80 lg:w-84 h-full flex flex-col bg-white dark:bg-[#0f1117] border-r border-zinc-200/80 dark:border-zinc-800/80 shrink-0">
+      {/* Header */}
+      <div className="h-12 px-3 flex items-center justify-between border-b border-zinc-200/70 dark:border-zinc-800/70 shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={() => setMobileSidebarOpen(true)}
+            className="md:hidden p-1.5 rounded-md text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            title="Open navigation"
+          >
+            <PanelLeftIcon size={15} />
+          </button>
+          {sidebarCollapsed && (
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              className="hidden md:inline-flex p-1.5 rounded-md text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+              title="Expand sidebar"
+            >
+              <PanelLeftIcon size={15} />
+            </button>
+          )}
+          <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+            {getHeaderTitle()}
+          </h2>
+          <span className="text-xs text-zinc-400 tabular-nums">({notes.length})</span>
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0">
+          {activeView === 'trash' ? (
+            notes.length > 0 && (
+              <button
+                type="button"
+                onClick={onEmptyTrash}
+                className="px-2 py-1 text-[11px] font-medium rounded-md text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+              >
+                Empty Trash
+              </button>
+            )
+          ) : (
+            <button
+              type="button"
+              onClick={onCreateNote}
+              title="New Note"
+              className="p-1.5 rounded-md text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+            >
+              <PlusIcon size={15} />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Search & Sort Controls */}
+      <div className="px-3 py-2 border-b border-zinc-200/60 dark:border-zinc-800/60 space-y-2 shrink-0">
+        <div className="relative">
+          <SearchIcon
+            size={13}
+            className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none"
+          />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Filter notes..."
+            className="w-full pl-8 pr-7 py-1.5 text-xs rounded-lg bg-zinc-100/80 dark:bg-[#161922] border border-transparent focus:border-indigo-500/60 focus:bg-white dark:focus:bg-[#0f1117] text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none transition"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600"
+            >
+              <XIcon size={12} />
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center justify-between text-[11px] text-zinc-500 dark:text-zinc-400">
+          <span>
+            {activeView === 'trash'
+              ? 'Auto-purged after 30 days'
+              : 'Sorted by'}
+          </span>
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as SortOption)}
+            className="bg-transparent text-zinc-700 dark:text-zinc-300 font-medium focus:outline-none cursor-pointer"
+          >
+            <option value="updated" className="dark:bg-[#161922]">
+              Last updated
+            </option>
+            <option value="created" className="dark:bg-[#161922]">
+              Date created
+            </option>
+            <option value="noteDate" className="dark:bg-[#161922]">
+              Note date
+            </option>
+            <option value="title" className="dark:bg-[#161922]">
+              Title (A–Z)
+            </option>
+          </select>
+        </div>
+      </div>
+
+      {/* Note List */}
+      <div className="flex-1 overflow-y-auto p-2 space-y-3">
+        {loading ? (
+          <div className="space-y-2 p-2">
+            {[1, 2, 3, 4].map((n) => (
+              <div
+                key={n}
+                className="h-20 rounded-xl bg-zinc-100 dark:bg-zinc-800/50 animate-pulse"
+              />
+            ))}
+          </div>
+        ) : notes.length === 0 ? (
+          <div className="px-4 py-12 text-center">
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-3">
+              {searchQuery
+                ? 'No notes match your search.'
+                : activeView === 'trash'
+                ? 'Trash is empty.'
+                : 'No notes in this view yet.'}
+            </p>
+            {activeView !== 'trash' && !searchQuery && (
+              <button
+                type="button"
+                onClick={onCreateNote}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium transition-colors"
+              >
+                <PlusIcon size={13} />
+                <span>Create Note</span>
+              </button>
+            )}
+          </div>
+        ) : (
+          <>
+            {pinnedNotes.length > 0 && (
+              <div>
+                <div className="px-2.5 py-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
+                  <PinIcon size={10} />
+                  <span>Pinned</span>
+                </div>
+                <div className="space-y-0.5">{pinnedNotes.map(renderNoteCard)}</div>
+              </div>
+            )}
+
+            {regularNotes.length > 0 && (
+              <div>
+                {pinnedNotes.length > 0 && (
+                  <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
+                    Notes
+                  </div>
+                )}
+                <div className="space-y-0.5">{regularNotes.map(renderNoteCard)}</div>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </section>
+  );
+}

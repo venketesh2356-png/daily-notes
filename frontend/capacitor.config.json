@@ -1,0 +1,14 @@
+{
+  "appId": "com.dailynotes.app",
+  "appName": "Daily Notes",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https",
+    "iosScheme": "capacitor"
+  },
+  "plugins": {
+    "Keyboard": {
+      "resize": "body"
+    }
+  }
+}

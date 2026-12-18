@@ -8,30 +8,74 @@ datasource db {
 }
 
 model User {
-  id    Int     @id @default(autoincrement())
-  email String  @unique
-  password String
+  id        Int      @id @default(autoincrement())
+  email     String   @unique
+  password  String
   createdAt DateTime @default(now())
 
+  notes   Note[]
+  tags    Tag[]
+  folders Folder[]
+}
+
+model Folder {
+  id        Int      @id @default(autoincrement())
+  name      String
+  icon      String   @default("📁")
+  color     String   @default("#6366f1")
+  position  Int      @default(0)
+  userId    Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
   notes Note[]
-  tags Tag[]
+
+  @@unique([userId, name])
+  @@index([userId])
 }
 
 model Note {
-  id        Int       @id @default(autoincrement())
-  title     String
-  content   String    @default("")
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
-  noteDate  DateTime  @default(now())
-  userId    Int
+  id         Int       @id @default(autoincrement())
+  title      String
+  content    String    @default("")
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  noteDate   DateTime  @default(now())
+  userId     Int
+  folderId   Int?
+  isPinned   Boolean   @default(false)
+  isFavorite Boolean   @default(false)
+  isArchived Boolean   @default(false)
+  isTrashed  Boolean   @default(false)
+  trashedAt  DateTime?
+  icon       String?
+  coverColor String?
 
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  tags      NoteTag[]
-  reminders Reminder[]
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  folder         Folder?         @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  tags           NoteTag[]
+  reminders      Reminder[]
+  checklistItems ChecklistItem[]
 
   @@index([noteDate])
   @@index([userId])
+  @@index([userId, isTrashed, isArchived])
+  @@index([folderId])
+}
+
+model ChecklistItem {
+  id        Int      @id @default(autoincrement())
+  noteId    Int
+  text      String
+  completed Boolean  @default(false)
+  position  Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  note Note @relation(fields: [noteId], references: [id], onDelete: Cascade)
+
+  @@index([noteId])
 }
 
 model Tag {
@@ -40,8 +84,8 @@ model Tag {
   color  String    @default("#6366f1")
   userId Int
 
-  user   User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  notes  NoteTag[]
+  user  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  notes NoteTag[]
 
   @@unique([userId, name])
   @@index([userId])
@@ -57,13 +101,13 @@ model NoteTag {
 }
 
 model Reminder {
-  id        Int       @id @default(autoincrement())
+  id        Int      @id @default(autoincrement())
   noteId    Int
   remindAt  DateTime
-  message   String    @default("")
-  fired     Boolean   @default(false)
-  createdAt DateTime  @default(now())
-  note      Note      @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  message   String   @default("")
+  fired     Boolean  @default(false)
+  createdAt DateTime @default(now())
+  note      Note     @relation(fields: [noteId], references: [id], onDelete: Cascade)
 
   @@index([remindAt, fired])
 }

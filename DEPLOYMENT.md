@@ -1,154 +1,90 @@
-# Deployment Guide
+# Production Deployment Guide (Web + Backend + Cloud Storage)
 
-## Architecture
-- **Frontend**: Netlify (React app)
-- **Backend**: Railway (Node.js + Express)
-- **Database**: PostgreSQL (on Railway)
-
----
-
-## Full Deployment Steps
-
-### 1️⃣ Deploy Backend to Railway
-
-#### a) Prepare GitHub Repository
-```bash
-cd /Users/kvenketesh/daily-notes
-git init
-git add .
-git commit -m "Initial commit: Daily Notes with auth"
-git branch -M main
-git remote add origin https://github.com/YOUR_USERNAME/daily-notes.git
-git push -u origin main
-```
-
-#### b) Deploy on Railway
-1. Go to **https://railway.app**
-2. Sign up with GitHub (recommended)
-3. Click **"New Project"** 
-4. Select **"Deploy from GitHub repo"**
-5. Choose your `daily-notes` repository
-6. Railway will auto-detect Node.js backend
-7. Add **PostgreSQL** plugin:
-   - In Railway dashboard, click **"Add"**
-   - Search **"PostgreSQL"**
-   - Click **"Add PostgreSQL"**
-
-#### c) Set Environment Variables in Railway
-In your Railway project dashboard:
-- Click **"Variables"** tab
-- Add these variables:
-  ```
-  JWT_SECRET = (generate a random string like: your-secret-key-12345)
-  NODE_ENV = production
-  ```
-- PostgreSQL plugin auto-fills `DATABASE_URL`
-
-#### d) Get Your Backend URL
-- In Railway dashboard, go to your Node.js service
-- Click **"Settings"** → **"Domains"**
-- Copy the domain: `https://your-project-xxxxx.railway.app`
-- Your API endpoint is: `https://your-project-xxxxx.railway.app/api`
-
-**Save this URL for Step 2!**
+## Recommended Stack
+- **Web Frontend**: **Cloudflare Pages** (recommended, unlimited bandwidth on free tier) or **Netlify**
+- **Backend API**: **Railway** (persistent Node.js + Express server with `node-cron`)
+- **Database**: **PostgreSQL** on **Railway** (or **Neon** / **Supabase**)
+- **Cloud Storage (Images/PDFs)**: **Cloudflare R2** (S3-compatible, zero egress fees, 10 GB/month free)
 
 ---
 
-### 2️⃣ Deploy Frontend to Netlify
+## 1️⃣ Deploy Backend & PostgreSQL on Railway
 
-#### a) Update Frontend Configuration
-Edit `frontend/netlify.toml`:
-```toml
-[env.production]
-VITE_API_URL = "https://your-project-xxxxx.railway.app/api"
-```
-Replace with your actual Railway backend URL.
+1. Push this repository to GitHub.
+2. In **https://railway.app**, click **New Project → Deploy from GitHub repo** and select `daily-notes`.
+3. Set the service **Root Directory** to `backend` (build command: `npm run build`, start command: `npm start`).
+4. Click **Add → PostgreSQL** inside the same Railway project (`DATABASE_URL` is auto-injected).
+5. Add these environment variables in Railway **Variables**:
+   ```env
+   NODE_ENV=production
+   JWT_SECRET=<long-random-64-char-secret>
+   CORS_ORIGINS=https://your-app.pages.dev,https://your-app.netlify.app
+   ```
+   *(Mobile Capacitor origins `capacitor://localhost`, `https://localhost`, and `http://localhost` are already allowed by default in `backend/src/index.ts`.)*
+6. Verify your live backend URL:
+   ```bash
+   curl https://your-project.up.railway.app/api/health
+   ```
+   It should return `{"status":"ok",...}`.
 
-#### b) Deploy to Netlify
-1. Go to **https://netlify.com**
-2. Sign up with GitHub (recommended)
-3. Click **"Add new site"** → **"Import an existing project"**
-4. Select your GitHub repository: `your-username/daily-notes`
-5. Configure build settings:
-   - **Base directory**: `frontend`
+---
+
+## 2️⃣ Set Up Cloud Storage (Cloudflare R2) for Image Uploads
+
+1. In the **Cloudflare Dashboard → R2 Object Storage**, create a bucket (e.g. `daily-notes-media`).
+2. Enable public access on the bucket via either:
+   - a custom domain (`https://cdn.yourdomain.com`), **or**
+   - Cloudflare's `r2.dev` public URL.
+3. Under **R2 → Manage R2 API Tokens**, create an API token with **Object Read & Write** permissions for that bucket.
+4. Add a **CORS Policy** on your R2 bucket so browsers and mobile apps can upload directly via presigned `PUT` URLs:
+   ```json
+   [
+     {
+       "AllowedOrigins": [
+         "http://localhost:5173",
+         "https://your-app.pages.dev",
+         "https://your-app.netlify.app",
+         "capacitor://localhost",
+         "https://localhost"
+       ],
+       "AllowedMethods": ["PUT", "GET", "HEAD"],
+       "AllowedHeaders": ["Content-Type"],
+       "MaxAgeSeconds": 3600
+     }
+   ]
+   ```
+5. Add these environment variables to Railway:
+   ```env
+   R2_ACCOUNT_ID=<your-cloudflare-account-id>
+   R2_ACCESS_KEY_ID=<your-r2-access-key>
+   R2_SECRET_ACCESS_KEY=<your-r2-secret-key>
+   R2_BUCKET_NAME=daily-notes-media
+   R2_PUBLIC_URL=https://cdn.yourdomain.com
+   ```
+
+---
+
+## 3️⃣ Deploy Web Frontend
+
+### Option A: Cloudflare Pages (Recommended)
+1. In **Cloudflare Dashboard → Workers & Pages → Create → Pages → Connect to Git**, select your repo.
+2. Build settings:
+   - **Root directory**: `frontend`
    - **Build command**: `npm run build`
-   - **Publish directory**: `dist`
-6. Add environment variable:
-   - **Key**: `VITE_API_URL`
-   - **Value**: `https://your-project-xxxxx.railway.app/api`
-7. Click **"Deploy site"**
+   - **Build output directory**: `dist`
+3. Environment variables:
+   - `VITE_API_URL` = `https://your-project.up.railway.app/api`
+4. Deploy! Note that `/privacy.html` and `/manifest.json` are served automatically from `frontend/public/`.
 
-Netlify will automatically:
-- Build your React app
-- Deploy to CDN (worldwide)
-- Give you a domain: `your-app.netlify.app`
+### Option B: Netlify
+1. Update `frontend/netlify.toml` with your Railway URL (or set `VITE_API_URL` in Netlify UI).
+2. Connect GitHub repo with **Base directory** `frontend`, **Build command** `npm run build`, **Publish directory** `dist`.
 
 ---
 
-### 3️⃣ Enable CORS on Backend
-
-Your Railway backend needs CORS enabled for Netlify requests:
-
-Edit `backend/src/index.ts`:
-```typescript
-app.use(cors({
-  origin: [
-    'http://localhost:5173',
-    'https://your-app.netlify.app'  // Add your Netlify URL
-  ],
-  credentials: true
-}));
-```
-
-Then push to GitHub:
-```bash
-git add backend/src/index.ts
-git commit -m "Add CORS for Netlify frontend"
-git push
-```
-
-Railway will auto-redeploy! ✅
-
----
-
-## 🎉 Done!
-
-Your app is now live:
-- **Frontend**: https://your-app.netlify.app
-- **Backend**: https://your-project-xxxxx.railway.app
-- **Database**: PostgreSQL on Railway
-
-### Test It:
-1. Open your Netlify URL
-2. Sign up with an email
-3. Create notes → saves to PostgreSQL ✓
-4. Refresh page → notes persist ✓
-5. Log out and log in again → your notes are there ✓
-
----
-
-## Troubleshooting
-
-### "Connection refused" error?
-- Check Railway backend is running (dashboard should show green status)
-- Verify `VITE_API_URL` in Netlify matches your Railway URL
-
-### CORS errors?
-- Make sure you added your Netlify URL to CORS origins in backend
-- Commit and push → Railway auto-redeploys
-
-### "Invalid token" errors?
-- Make sure `JWT_SECRET` is set in Railway (not empty!)
-- Both backend and frontend must have same JWT_SECRET
-
----
-
-## Cost
-
-- **Railway**: FREE tier includes $5/month credit (enough for hobby projects)
-- **Netlify**: FREE tier (unlimited sites, 300 build minutes/month)
-- **Total**: FREE! ✨
-
-To add domain name:
-- Buy domain on Godaddy/Namecheap (~$12/year)
-- Point to Railway backend and Netlify frontend
+## 4️⃣ Post-Deploy Checklist
+- [ ] `GET /api/health` returns `200 OK`
+- [ ] Sign up, create a note, add a checklist item, and refresh to verify PostgreSQL persistence
+- [ ] Upload an image in the editor (`Image` toolbar icon → `Upload File (R2)`)
+- [ ] Open `https://your-web-domain/privacy.html` and verify the public Privacy Policy loads
+- [ ] Test **Settings → Download JSON Backup** and **Settings → Delete My Account**

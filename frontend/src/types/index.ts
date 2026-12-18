@@ -1,13 +1,41 @@
+export interface User {
+  id: number;
+  email: string;
+  createdAt?: string;
+}
+
+export interface Folder {
+  id: number;
+  name: string;
+  icon: string;
+  color: string;
+  position: number;
+  userId: number;
+  createdAt: string;
+  updatedAt: string;
+  noteCount?: number;
+}
+
 export interface Tag {
   id: number;
   name: string;
   color: string;
+  userId?: number;
   noteCount?: number;
 }
 
 export interface NoteTag {
+  noteId: number;
   tagId: number;
   tag: Tag;
+}
+
+export interface ChecklistItem {
+  id?: number;
+  noteId?: number;
+  text: string;
+  completed: boolean;
+  position?: number;
 }
 
 export interface Reminder {
@@ -17,6 +45,11 @@ export interface Reminder {
   message: string;
   fired: boolean;
   createdAt: string;
+  note?: {
+    id: number;
+    title: string;
+    icon?: string | null;
+  };
 }
 
 export interface Note {
@@ -26,20 +59,42 @@ export interface Note {
   createdAt: string;
   updatedAt: string;
   noteDate: string;
+  userId: number;
+  folderId: number | null;
+  isPinned: boolean;
+  isFavorite: boolean;
+  isArchived: boolean;
+  isTrashed: boolean;
+  trashedAt: string | null;
+  icon: string | null;
+  coverColor: string | null;
+  folder: Folder | null;
   tags: NoteTag[];
   reminders: Reminder[];
+  checklistItems: ChecklistItem[];
 }
 
-export interface CreateNoteRequest {
-  title: string;
-  content?: string;
-  noteDate?: string;
-  tagIds?: number[];
+export interface NoteStats {
+  all: number;
+  today: number;
+  favorites: number;
+  archived: number;
+  trash: number;
+  unfiled: number;
 }
 
-export interface UpdateNoteRequest {
-  title?: string;
-  content?: string;
-  noteDate?: string;
-  tagIds?: number[];
-}
+export type ThemeMode = 'light' | 'dark';
+
+export type NavView =
+  | 'today'
+  | 'all'
+  | 'favorites'
+  | 'folder'
+  | 'tag'
+  | 'calendar'
+  | 'archived'
+  | 'trash';
+
+export type EditorMode = 'edit' | 'split' | 'preview';
+
+export type SortOption = 'updated' | 'created' | 'noteDate' | 'title';

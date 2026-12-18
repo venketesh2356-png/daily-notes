@@ -1,39 +1,23 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import client from './client.js';
-import type { Tag } from '../types/index.js';
+import client from './client';
+import type { Tag } from '../types';
 
-export const useTags = () => {
-  return useQuery({
-    queryKey: ['tags'],
-    queryFn: async () => {
-      const { data } = await client.get('/tags');
-      return data as Tag[];
-    },
-  });
-};
+export const tagsApi = {
+  getTags: async (): Promise<Tag[]> => {
+    const res = await client.get<Tag[]>('/tags');
+    return res.data;
+  },
 
-export const useCreateTag = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (request: { name: string; color?: string }) => {
-      const { data } = await client.post('/tags', request);
-      return data as Tag;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['tags'] });
-    },
-  });
-};
+  createTag: async (name: string, color = '#6366f1'): Promise<Tag> => {
+    const res = await client.post<Tag>('/tags', { name, color });
+    return res.data;
+  },
 
-export const useDeleteTag = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: number) => {
-      await client.delete(`/tags/${id}`);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['tags'] });
-      queryClient.invalidateQueries({ queryKey: ['notes'] });
-    },
-  });
+  updateTag: async (id: number, data: { name?: string; color?: string }): Promise<Tag> => {
+    const res = await client.patch<Tag>(`/tags/${id}`, data);
+    return res.data;
+  },
+
+  deleteTag: async (id: number): Promise<void> => {
+    await client.delete(`/tags/${id}`);
+  },
 };
