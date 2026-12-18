@@ -14,6 +14,7 @@ import type { NoteTemplate } from '../../utils/templates';
 import MarkdownPreview from './MarkdownPreview';
 import ChecklistPanel from './ChecklistPanel';
 import BacklinksPanel from './BacklinksPanel';
+import VisualBlockEditor from './VisualBlockEditor';
 import SlashCommandMenu from './SlashCommandMenu';
 import {
   filterSlashCommands,
@@ -31,10 +32,8 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   CodeIcon,
-  ColumnsIcon,
   CopyIcon,
   DownloadIcon,
-  EditIcon,
   EyeIcon,
   FolderIcon,
   HeadingIcon,
@@ -54,6 +53,7 @@ import {
   RotateCcwIcon,
   SaveIcon,
   SmileIcon,
+  SparklesIcon,
   StarIcon,
   StrikethroughIcon,
   TableIcon,
@@ -720,11 +720,11 @@ export default function NoteEditorPane({
           </button>
 
           {/* View Mode Segmented Control */}
-          <div className="hidden sm:flex items-center p-0.5 rounded-lg bg-zinc-100 dark:bg-[#161922] border border-zinc-200/70 dark:border-zinc-800 mr-1">
+          <div className="flex items-center p-0.5 rounded-lg bg-zinc-100 dark:bg-[#161922] border border-zinc-200/70 dark:border-zinc-800 mr-1">
             {(
               [
-                { mode: 'edit', label: 'Write', icon: <EditIcon size={12} /> },
-                { mode: 'split', label: 'Split', icon: <ColumnsIcon size={12} /> },
+                { mode: 'visual', label: 'Visual', icon: <SparklesIcon size={12} /> },
+                { mode: 'markdown', label: 'Markdown', icon: <CodeIcon size={12} /> },
                 { mode: 'preview', label: 'Preview', icon: <EyeIcon size={12} /> },
               ] as const
             ).map((opt) => (
@@ -739,7 +739,7 @@ export default function NoteEditorPane({
                 }`}
               >
                 {opt.icon}
-                <span>{opt.label}</span>
+                <span className="hidden sm:inline">{opt.label}</span>
               </button>
             ))}
           </div>
@@ -1150,8 +1150,8 @@ export default function NoteEditorPane({
           )}
         </div>
 
-        {/* Markdown Formatting Toolbar */}
-        {!isReadOnly && editorMode !== 'preview' && (
+        {/* Markdown Formatting Toolbar (shown in Markdown mode only) */}
+        {!isReadOnly && editorMode === 'markdown' && (
           <div className="flex flex-wrap items-center gap-0.5 pt-1 text-zinc-500 dark:text-zinc-400">
             <button
               type="button"
@@ -1391,80 +1391,105 @@ export default function NoteEditorPane({
         )}
       </div>
 
-      {/* Editor & Preview Split Area */}
+      {/* Editor & Preview Area */}
       <div className="flex-1 min-h-0 flex overflow-hidden relative">
-        {(editorMode === 'edit' || editorMode === 'split') && (
-          <div
-            className={`${
-              editorMode === 'split'
-                ? 'w-1/2 border-r border-zinc-200/70 dark:border-zinc-800/70'
-                : 'w-full'
-            } h-full flex flex-col relative`}
-          >
-            <textarea
-              ref={textareaRef}
-              value={content}
-              disabled={isReadOnly}
-              spellCheck={spellCheckEnabled}
-              onChange={(e) =>
-                handleContentChange(e.target.value, e.target.selectionStart)
-              }
-              onKeyDown={handleEditorKeyDown}
-              placeholder="Write in Markdown... Type / for slash commands, [[Note]] for wiki-links, :::toggle for collapsible blocks."
-              className={`flex-1 resize-none bg-transparent px-6 py-4 leading-relaxed text-zinc-800 dark:text-zinc-200 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none ${
-                editorWidth === 'narrow' ? 'max-w-3xl mx-auto w-full' : 'w-full'
-              } ${
-                editorFont === 'serif'
-                  ? 'font-serif'
-                  : editorFont === 'mono'
-                  ? 'font-mono'
-                  : 'font-sans'
-              } ${
-                editorFontSize === 'sm'
-                  ? 'text-xs'
-                  : editorFontSize === 'lg'
-                  ? 'text-base'
-                  : 'text-sm'
-              }`}
-            />
-
-            {slashMatch && !isReadOnly && (
-              <div className="absolute left-6 bottom-4 z-40">
-                <SlashCommandMenu
-                  query={slashMatch.query}
-                  activeIndex={slashIndex}
-                  onSelect={applySlashCommand}
-                  onHover={setSlashIndex}
+        {!isReadOnly && editorMode === 'visual' ? (
+          <VisualBlockEditor
+            key={`${note.id}-visual`}
+            initialMarkdown={content}
+            readOnly={isReadOnly}
+            spellCheck={spellCheckEnabled}
+            fontClass={
+              editorFont === 'serif'
+                ? 'font-serif'
+                : editorFont === 'mono'
+                ? 'font-mono'
+                : 'font-sans'
+            }
+            sizeClass={
+              editorFontSize === 'sm'
+                ? 'text-xs'
+                : editorFontSize === 'lg'
+                ? 'text-base'
+                : 'text-sm'
+            }
+            widthClass={
+              editorWidth === 'narrow' ? 'max-w-3xl mx-auto w-full' : 'w-full'
+            }
+            onChangeMarkdown={(md) => handleContentChange(md)}
+            onUploadImage={(file) => uploadsApi.uploadFile(file)}
+            onManualSave={() => void flushPendingSave()}
+          />
+        ) : (
+          <>
+            {!isReadOnly && editorMode === 'markdown' && (
+              <div className="w-full lg:w-1/2 border-r border-zinc-200/70 dark:border-zinc-800/70 h-full flex flex-col relative">
+                <textarea
+                  ref={textareaRef}
+                  value={content}
+                  disabled={isReadOnly}
+                  spellCheck={spellCheckEnabled}
+                  onChange={(e) =>
+                    handleContentChange(e.target.value, e.target.selectionStart)
+                  }
+                  onKeyDown={handleEditorKeyDown}
+                  placeholder="Write in Markdown... Type / for slash commands, [[Note]] for wiki-links, :::toggle for collapsible blocks."
+                  className={`flex-1 resize-none bg-transparent px-6 py-4 leading-relaxed text-zinc-800 dark:text-zinc-200 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none ${
+                    editorWidth === 'narrow' ? 'max-w-3xl mx-auto w-full' : 'w-full'
+                  } ${
+                    editorFont === 'serif'
+                      ? 'font-serif'
+                      : editorFont === 'mono'
+                      ? 'font-mono'
+                      : 'font-sans'
+                  } ${
+                    editorFontSize === 'sm'
+                      ? 'text-xs'
+                      : editorFontSize === 'lg'
+                      ? 'text-base'
+                      : 'text-sm'
+                  }`}
                 />
+
+                {slashMatch && !isReadOnly && (
+                  <div className="absolute left-6 bottom-4 z-40">
+                    <SlashCommandMenu
+                      query={slashMatch.query}
+                      activeIndex={slashIndex}
+                      onSelect={applySlashCommand}
+                      onHover={setSlashIndex}
+                    />
+                  </div>
+                )}
               </div>
             )}
-          </div>
-        )}
 
-        {(editorMode === 'preview' || editorMode === 'split') && (
-          <div
-            className={`${
-              editorMode === 'split' ? 'w-1/2 hidden lg:block' : 'w-full'
-            } h-full overflow-y-auto px-6 py-4 bg-zinc-50/30 dark:bg-[#0d0f15]`}
-          >
             <div
               className={`${
-                editorWidth === 'narrow' ? 'max-w-3xl mx-auto' : ''
-              } ${
-                editorFont === 'serif'
-                  ? 'font-serif'
-                  : editorFont === 'mono'
-                  ? 'font-mono'
-                  : 'font-sans'
-              }`}
+                !isReadOnly && editorMode === 'markdown'
+                  ? 'w-1/2 hidden lg:block'
+                  : 'w-full'
+              } h-full overflow-y-auto px-6 py-4 bg-zinc-50/30 dark:bg-[#0d0f15]`}
             >
-              <MarkdownPreview
-                content={content}
-                onToggleTask={isReadOnly ? undefined : handleToggleMarkdownTask}
-                onOpenWikiLink={onOpenOrCreateWikiLink}
-              />
+              <div
+                className={`${
+                  editorWidth === 'narrow' ? 'max-w-3xl mx-auto' : ''
+                } ${
+                  editorFont === 'serif'
+                    ? 'font-serif'
+                    : editorFont === 'mono'
+                    ? 'font-mono'
+                    : 'font-sans'
+                }`}
+              >
+                <MarkdownPreview
+                  content={content}
+                  onToggleTask={isReadOnly ? undefined : handleToggleMarkdownTask}
+                  onOpenWikiLink={onOpenOrCreateWikiLink}
+                />
+              </div>
             </div>
-          </div>
+          </>
         )}
       </div>
 

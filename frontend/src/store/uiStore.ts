@@ -58,8 +58,9 @@ function getInitialBool(key: string, fallback: boolean): boolean {
 
 function getInitialEditorMode(): EditorMode {
   const val = safeGet(EDITOR_MODE_KEY);
-  if (val === 'edit' || val === 'split' || val === 'preview') return val;
-  return 'split';
+  if (val === 'visual' || val === 'markdown' || val === 'preview') return val;
+  if (val === 'edit' || val === 'split') return 'visual';
+  return 'visual';
 }
 
 function getInitialSort(): SortOption {

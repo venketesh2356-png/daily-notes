@@ -96,7 +96,7 @@ export type NavView =
   | 'archived'
   | 'trash';
 
-export type EditorMode = 'edit' | 'split' | 'preview';
+export type EditorMode = 'visual' | 'markdown' | 'preview';
 
 export type SortOption = 'updated' | 'created' | 'noteDate' | 'title';
 
