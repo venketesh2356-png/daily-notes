@@ -20,6 +20,7 @@ import {
   StarIcon,
   SunIcon,
   TrashIcon,
+  UploadIcon,
   XIcon,
 } from '../ui/Icons';
 
@@ -46,6 +47,7 @@ interface SidebarProps {
   onDeleteFolder: (id: number) => Promise<void>;
   onCreateTag: (name: string, color: string) => Promise<void>;
   onDeleteTag: (id: number) => Promise<void>;
+  onOpenImportHtml: () => void;
   onOpenSettings: () => void;
   onLogout: () => void;
 }
@@ -60,6 +62,7 @@ export default function Sidebar({
   onDeleteFolder,
   onCreateTag,
   onDeleteTag,
+  onOpenImportHtml,
   onOpenSettings,
   onLogout,
 }: SidebarProps) {
@@ -249,6 +252,18 @@ export default function Sidebar({
             </div>
           )}
         </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            setMobileSidebarOpen(false);
+            onOpenImportHtml();
+          }}
+          className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-[#0f1117] hover:border-indigo-400 text-zinc-700 dark:text-zinc-200 text-xs font-medium transition-colors"
+        >
+          <UploadIcon size={13} className="text-indigo-500" />
+          <span>Import HTML Files</span>
+        </button>
       </div>
 
       {/* Scrollable Nav */}
@@ -496,6 +511,18 @@ export default function Sidebar({
             </div>
           )}
         </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            setMobileSidebarOpen(false);
+            onOpenImportHtml();
+          }}
+          className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-[#0f1117] hover:border-indigo-400 text-zinc-700 dark:text-zinc-200 text-xs font-medium transition-colors"
+        >
+          <UploadIcon size={13} className="text-indigo-500" />
+          <span>Import HTML Files</span>
+        </button>
       </div>
 
       {/* Footer: Archive, Trash, Settings, Sign Out */}

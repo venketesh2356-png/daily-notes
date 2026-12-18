@@ -127,6 +127,7 @@ interface UIState {
   filterHasTasks: boolean;
   filterHasReminders: boolean;
   filterPinnedOnly: boolean;
+  filterHtmlOnly: boolean;
 
   setTheme: (theme: ThemeMode) => void;
   toggleTheme: () => void;
@@ -154,6 +155,7 @@ interface UIState {
   toggleFilterHasTasks: () => void;
   toggleFilterHasReminders: () => void;
   toggleFilterPinnedOnly: () => void;
+  toggleFilterHtmlOnly: () => void;
   clearFilters: () => void;
 }
 
@@ -184,6 +186,7 @@ export const useUIStore = create<UIState>((set) => ({
   filterHasTasks: false,
   filterHasReminders: false,
   filterPinnedOnly: false,
+  filterHtmlOnly: false,
 
   setTheme: (theme) => {
     applyThemeToDom(theme);
@@ -286,10 +289,14 @@ export const useUIStore = create<UIState>((set) => ({
   toggleFilterPinnedOnly: () =>
     set((state) => ({ filterPinnedOnly: !state.filterPinnedOnly })),
 
+  toggleFilterHtmlOnly: () =>
+    set((state) => ({ filterHtmlOnly: !state.filterHtmlOnly })),
+
   clearFilters: () =>
     set({
       filterHasTasks: false,
       filterHasReminders: false,
       filterPinnedOnly: false,
+      filterHtmlOnly: false,
     }),
 }));

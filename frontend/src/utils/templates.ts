@@ -1,4 +1,5 @@
 import type { ChecklistItem, Note } from '../types';
+import { extractRawHtml, htmlToPlainSnippet, isHtmlDocument } from './htmlImport';
 
 export interface NoteTemplate {
   id: string;
@@ -115,6 +116,9 @@ Add system diagram, API contract, or key snippets here
 
 export function stripMarkdown(markdown: string): string {
   if (!markdown) return '';
+  if (isHtmlDocument(markdown)) {
+    return htmlToPlainSnippet(extractRawHtml(markdown));
+  }
   return markdown
     .replace(/```[\s\S]*?```/g, ' [code] ')
     .replace(/`([^`]+)`/g, '$1')
@@ -135,9 +139,12 @@ export function getWordStats(content: string): {
   chars: number;
   readingMinutes: number;
 } {
-  const trimmed = content.trim();
+  const source = isHtmlDocument(content)
+    ? htmlToPlainSnippet(extractRawHtml(content), 100_000)
+    : content;
+  const trimmed = source.trim();
   const words = trimmed ? trimmed.split(/\s+/).length : 0;
-  const chars = content.length;
+  const chars = source.length;
   const readingMinutes = words === 0 ? 0 : Math.max(1, Math.ceil(words / 200));
   return { words, chars, readingMinutes };
 }

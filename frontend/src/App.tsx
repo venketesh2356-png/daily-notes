@@ -9,6 +9,7 @@ import { remindersApi } from './api/reminders';
 import { tagsApi } from './api/tags';
 import CalendarView from './components/workspace/CalendarView';
 import CommandPalette from './components/workspace/CommandPalette';
+import ImportHtmlModal from './components/workspace/ImportHtmlModal';
 import InsightsView from './components/workspace/InsightsView';
 import MobileBottomNav from './components/workspace/MobileBottomNav';
 import NoteEditorPane from './components/editor/NoteEditorPane';
@@ -19,7 +20,7 @@ import { MinimizeIcon } from './components/ui/Icons';
 import { useReminderPoller } from './hooks/useReminderPoller';
 import Login from './pages/Login';
 import { useUIStore } from './store/uiStore';
-import type { Note, Tag, User } from './types';
+import type { Folder, Note, Tag, User } from './types';
 import type { NoteTemplate } from './utils/templates';
 
 export default function App() {
@@ -32,6 +33,7 @@ export default function App() {
     Boolean(localStorage.getItem('authToken'))
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [importHtmlOpen, setImportHtmlOpen] = useState(false);
 
   const {
     activeView,
@@ -48,6 +50,7 @@ export default function App() {
     zenMode,
     toggleZenMode,
     setZenMode,
+    setEditorMode,
   } = useUIStore();
 
   // Verify stored token on mount and listen for 401 unauthorized events
@@ -305,14 +308,45 @@ export default function App() {
     name: string;
     icon: string;
     color: string;
+  }): Promise<Folder> => {
+    const folder = await foldersApi.createFolder(data);
+    await queryClient.invalidateQueries({ queryKey: ['folders'] });
+    toast.success('Notebook created');
+    return folder;
+  };
+
+  const handleCreateFolderAndNavigate = async (data: {
+    name: string;
+    icon: string;
+    color: string;
   }) => {
     try {
-      const folder = await foldersApi.createFolder(data);
-      await queryClient.invalidateQueries({ queryKey: ['folders'] });
+      const folder = await handleCreateFolder(data);
       setView('folder', { folderId: folder.id });
-      toast.success('Notebook created');
     } catch {
       toast.error('Notebook name already exists or invalid');
+    }
+  };
+
+  const handleConvertHtmlToNote = async (
+    title: string,
+    markdown: string,
+    folderId: number | null
+  ) => {
+    try {
+      const created = await notesApi.createNote({
+        title,
+        content: markdown,
+        icon: '📝',
+        folderId,
+        noteDate: new Date().toISOString(),
+      });
+      setSelectedNoteId(created.id);
+      setEditorMode('visual');
+      await invalidateWorkspace();
+      toast.success('Created editable note copy');
+    } catch {
+      toast.error('Failed to convert HTML to note');
     }
   };
 
@@ -446,12 +480,13 @@ export default function App() {
           folders={folders}
           tags={tags}
           onCreateNote={(tpl) => void handleCreateNote(tpl)}
-          onCreateFolder={handleCreateFolder}
+          onCreateFolder={handleCreateFolderAndNavigate}
           onDeleteFolder={handleDeleteFolder}
           onCreateTag={async (name, color) => {
             await handleCreateTag(name, color);
           }}
           onDeleteTag={handleDeleteTag}
+          onOpenImportHtml={() => setImportHtmlOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
           onLogout={handleLogout}
         />
@@ -534,6 +569,7 @@ export default function App() {
               onDeleteReminder={handleDeleteReminder}
               onCreateNote={(tpl) => void handleCreateNote(tpl)}
               onOpenOrCreateWikiLink={(t) => void handleOpenOrCreateWikiLink(t)}
+              onConvertHtmlToNote={handleConvertHtmlToNote}
               onBackMobile={() => setSelectedNoteId(null)}
             />
           </div>
@@ -569,11 +605,27 @@ export default function App() {
         }}
       />
 
+      <ImportHtmlModal
+        open={importHtmlOpen}
+        folders={folders}
+        tags={tags}
+        onClose={() => setImportHtmlOpen(false)}
+        onCreateFolder={handleCreateFolder}
+        onImportComplete={async (firstCreatedId) => {
+          await invalidateWorkspace();
+          if (firstCreatedId !== null) {
+            setView('all');
+            setSelectedNoteId(firstCreatedId);
+          }
+        }}
+      />
+
       <CommandPalette
         notes={allActiveNotes}
         folders={folders}
         tags={tags}
         onCreateNote={(tpl) => void handleCreateNote(tpl)}
+        onOpenImportHtml={() => setImportHtmlOpen(true)}
         onOpenNote={(note) => {
           setView('all');
           setSelectedNoteId(note.id);

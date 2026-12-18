@@ -18,6 +18,7 @@ import {
   StarIcon,
   SunIcon,
   TrashIcon,
+  UploadIcon,
 } from '../ui/Icons';
 
 interface CommandItem {
@@ -34,6 +35,7 @@ interface CommandPaletteProps {
   folders: Folder[];
   tags: Tag[];
   onCreateNote: (template?: NoteTemplate) => void;
+  onOpenImportHtml: () => void;
   onOpenNote: (note: Note) => void;
 }
 
@@ -42,6 +44,7 @@ function CommandPaletteDialog({
   folders,
   tags,
   onCreateNote,
+  onOpenImportHtml,
   onOpenNote,
   onClose,
 }: CommandPaletteProps & { onClose: () => void }) {
@@ -79,6 +82,14 @@ function CommandPaletteDialog({
         hint: 'Template',
         icon: <SparklesIcon size={14} />,
         onSelect: () => onCreateNote(dailyTpl),
+      },
+      {
+        id: 'act-import-html',
+        section: 'Actions',
+        label: 'Bulk Import HTML Files',
+        hint: 'Save web pages',
+        icon: <UploadIcon size={14} />,
+        onSelect: () => onOpenImportHtml(),
       },
       {
         id: 'act-toggle-theme',
@@ -216,6 +227,7 @@ function CommandPaletteDialog({
     autoSaveEnabled,
     listLayout,
     onCreateNote,
+    onOpenImportHtml,
     onOpenNote,
     setView,
     toggleTheme,

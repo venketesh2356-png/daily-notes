@@ -11,9 +11,15 @@ import {
   toLocalDateInputValue,
 } from '../../utils/templates';
 import type { NoteTemplate } from '../../utils/templates';
+import {
+  extractRawHtml,
+  isHtmlDocument,
+  wrapHtmlDocument,
+} from '../../utils/htmlImport';
 import MarkdownPreview from './MarkdownPreview';
 import ChecklistPanel from './ChecklistPanel';
 import BacklinksPanel from './BacklinksPanel';
+import HtmlDocumentViewer from './HtmlDocumentViewer';
 import VisualBlockEditor from './VisualBlockEditor';
 import SlashCommandMenu from './SlashCommandMenu';
 import {
@@ -110,6 +116,11 @@ interface NoteEditorPaneProps {
   onDeleteReminder: (id: number) => Promise<void>;
   onCreateNote: (template?: NoteTemplate) => void;
   onOpenOrCreateWikiLink: (title: string) => void;
+  onConvertHtmlToNote: (
+    title: string,
+    markdown: string,
+    folderId: number | null
+  ) => Promise<void>;
   onBackMobile?: () => void;
 }
 
@@ -128,6 +139,7 @@ export default function NoteEditorPane({
   onDeleteReminder,
   onCreateNote,
   onOpenOrCreateWikiLink,
+  onConvertHtmlToNote,
   onBackMobile,
 }: NoteEditorPaneProps) {
   const {
@@ -288,6 +300,7 @@ export default function NoteEditorPane({
   }
 
   const isReadOnly = note.isTrashed;
+  const isHtmlDoc = isHtmlDocument(content);
   const coverClass = getCoverClass(note.coverColor);
   const selectedTagIds = new Set(note.tags.map((t) => t.tagId));
   const activeReminders = note.reminders.filter((r) => !r.fired);
@@ -720,29 +733,31 @@ export default function NoteEditorPane({
           </button>
 
           {/* View Mode Segmented Control */}
-          <div className="flex items-center p-0.5 rounded-lg bg-zinc-100 dark:bg-[#161922] border border-zinc-200/70 dark:border-zinc-800 mr-1">
-            {(
-              [
-                { mode: 'visual', label: 'Visual', icon: <SparklesIcon size={12} /> },
-                { mode: 'markdown', label: 'Markdown', icon: <CodeIcon size={12} /> },
-                { mode: 'preview', label: 'Preview', icon: <EyeIcon size={12} /> },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.mode}
-                type="button"
-                onClick={() => setEditorMode(opt.mode)}
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition-colors ${
-                  editorMode === opt.mode
-                    ? 'bg-white dark:bg-[#232736] text-zinc-900 dark:text-zinc-100 shadow-xs'
-                    : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
-                }`}
-              >
-                {opt.icon}
-                <span className="hidden sm:inline">{opt.label}</span>
-              </button>
-            ))}
-          </div>
+          {!isHtmlDoc && (
+            <div className="flex items-center p-0.5 rounded-lg bg-zinc-100 dark:bg-[#161922] border border-zinc-200/70 dark:border-zinc-800 mr-1">
+              {(
+                [
+                  { mode: 'visual', label: 'Visual', icon: <SparklesIcon size={12} /> },
+                  { mode: 'markdown', label: 'Markdown', icon: <CodeIcon size={12} /> },
+                  { mode: 'preview', label: 'Preview', icon: <EyeIcon size={12} /> },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.mode}
+                  type="button"
+                  onClick={() => setEditorMode(opt.mode)}
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition-colors ${
+                    editorMode === opt.mode
+                      ? 'bg-white dark:bg-[#232736] text-zinc-900 dark:text-zinc-100 shadow-xs'
+                      : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
+                  }`}
+                >
+                  {opt.icon}
+                  <span className="hidden sm:inline">{opt.label}</span>
+                </button>
+              ))}
+            </div>
+          )}
 
           {!isReadOnly && (
             <>
@@ -1151,7 +1166,7 @@ export default function NoteEditorPane({
         </div>
 
         {/* Markdown Formatting Toolbar (shown in Markdown mode only) */}
-        {!isReadOnly && editorMode === 'markdown' && (
+        {!isReadOnly && !isHtmlDoc && editorMode === 'markdown' && (
           <div className="flex flex-wrap items-center gap-0.5 pt-1 text-zinc-500 dark:text-zinc-400">
             <button
               type="button"
@@ -1393,7 +1408,19 @@ export default function NoteEditorPane({
 
       {/* Editor & Preview Area */}
       <div className="flex-1 min-h-0 flex overflow-hidden relative">
-        {!isReadOnly && editorMode === 'visual' ? (
+        {isHtmlDoc ? (
+          <HtmlDocumentViewer
+            title={title || note.title}
+            rawHtml={extractRawHtml(content)}
+            readOnly={isReadOnly}
+            onUpdateRawHtml={(nextRaw) =>
+              handleContentChange(wrapHtmlDocument(nextRaw))
+            }
+            onConvertToEditableNote={(newTitle, md) =>
+              onConvertHtmlToNote(newTitle, md, note.folderId)
+            }
+          />
+        ) : !isReadOnly && editorMode === 'visual' ? (
           <VisualBlockEditor
             key={`${note.id}-visual`}
             initialMarkdown={content}

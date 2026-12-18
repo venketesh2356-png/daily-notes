@@ -2,10 +2,12 @@ import { useMemo } from 'react';
 import { useUIStore } from '../../store/uiStore';
 import type { Folder, Note, SortOption, Tag } from '../../types';
 import { formatRelativeTime, stripMarkdown } from '../../utils/templates';
+import { isHtmlDocument } from '../../utils/htmlImport';
 import {
   ArchiveIcon,
   BellIcon,
   CheckSquareIcon,
+  GlobeIcon,
   GridIcon,
   LayoutListIcon,
   PanelLeftIcon,
@@ -66,15 +68,18 @@ export default function NoteListPane({
     filterHasTasks,
     filterHasReminders,
     filterPinnedOnly,
+    filterHtmlOnly,
     toggleFilterHasTasks,
     toggleFilterHasReminders,
     toggleFilterPinnedOnly,
+    toggleFilterHtmlOnly,
     clearFilters,
   } = useUIStore();
 
   const filteredNotes = useMemo(() => {
     return notes.filter((n) => {
       if (filterPinnedOnly && !n.isPinned) return false;
+      if (filterHtmlOnly && !isHtmlDocument(n.content)) return false;
       if (filterHasReminders && !(n.reminders?.some((r) => !r.fired))) return false;
       if (filterHasTasks) {
         const hasChecklist = (n.checklistItems?.length ?? 0) > 0;
@@ -83,9 +88,16 @@ export default function NoteListPane({
       }
       return true;
     });
-  }, [notes, filterHasTasks, filterHasReminders, filterPinnedOnly]);
+  }, [
+    notes,
+    filterHasTasks,
+    filterHasReminders,
+    filterPinnedOnly,
+    filterHtmlOnly,
+  ]);
 
-  const hasActiveFilters = filterHasTasks || filterHasReminders || filterPinnedOnly;
+  const hasActiveFilters =
+    filterHasTasks || filterHasReminders || filterPinnedOnly || filterHtmlOnly;
 
   const getHeaderTitle = (): string => {
     switch (activeView) {
@@ -161,6 +173,12 @@ export default function NoteListPane({
 
         <div className="mt-2 flex items-center justify-between gap-2">
           <div className="flex items-center flex-wrap gap-1 min-w-0">
+            {isHtmlDocument(note.content) && (
+              <span className="inline-flex items-center gap-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-sky-800/60">
+                <GlobeIcon size={10} />
+                <span>HTML</span>
+              </span>
+            )}
             {note.folder && (
               <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 truncate max-w-[100px]">
                 <span>{note.folder.icon}</span>
@@ -418,6 +436,18 @@ export default function NoteListPane({
             >
               <PinIcon size={10} />
               <span>Pinned</span>
+            </button>
+            <button
+              type="button"
+              onClick={toggleFilterHtmlOnly}
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border transition-colors ${
+                filterHtmlOnly
+                  ? 'bg-sky-600 text-white border-sky-600'
+                  : 'border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+              }`}
+            >
+              <GlobeIcon size={10} />
+              <span>HTML</span>
             </button>
             {hasActiveFilters && (
               <button
