@@ -15,8 +15,11 @@ import {
   type WorkerEnv,
 } from "./http";
 import {
+  deleteR2Keys,
+  getGlobalR2Bytes,
   getHydratedNoteById,
   getUserUsage,
+  GLOBAL_R2_CAP_BYTES,
   handleCreateNote,
   handleDeleteNote,
   handleDuplicateNote,
@@ -28,7 +31,9 @@ import {
   handleTrashNote,
   handleUpdateNote,
   hydrateNotes,
+  isChunkedPlaceholder,
   MAX_USER_STORAGE_BYTES,
+  reassembleNoteContent,
 } from "./notes";
 
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
@@ -392,6 +397,60 @@ export default {
         return json({ reset: true, recoveryKey: nextRecoveryKey }, 200, cors);
       }
 
+      // Public R2 uploaded file serving (images/PDFs with immutable cache)
+      const uploadFileMatch =
+        /^\/api\/uploads\/file\/(\d+)\/([a-z0-9._-]{1,140})$/.exec(path);
+      if (uploadFileMatch && method === "GET") {
+        if (!env.STORAGE) {
+          return json({ error: "Not found" }, 404, cors);
+        }
+        const uid = uploadFileMatch[1];
+        const fname = uploadFileMatch[2];
+        if (fname.includes("..")) {
+          return json({ error: "Not found" }, 404, cors);
+        }
+        const r2Key = `uploads/${uid}/${fname}`;
+        const obj = await env.STORAGE.get(r2Key);
+        if (!obj) {
+          return json({ error: "Not found" }, 404, cors);
+        }
+
+        const ifNoneMatch = request.headers.get("If-None-Match");
+        if (ifNoneMatch && obj.httpEtag && ifNoneMatch === obj.httpEtag) {
+          return new Response(null, {
+            status: 304,
+            headers: {
+              ETag: obj.httpEtag,
+              "Cache-Control": "public, max-age=31536000, immutable",
+              ...cors,
+            },
+          });
+        }
+
+        const rawMime = (obj.httpMetadata?.contentType || "")
+          .split(";")[0]
+          .trim()
+          .toLowerCase();
+        const isAllowedMime = ALLOWED_MIME_TYPES.includes(rawMime);
+        const contentType = isAllowedMime ? rawMime : "application/octet-stream";
+
+        const headers: Record<string, string> = {
+          "Content-Type": contentType,
+          "Cache-Control": "public, max-age=31536000, immutable",
+          "X-Content-Type-Options": "nosniff",
+          "Cross-Origin-Resource-Policy": "cross-origin",
+          ...cors,
+        };
+        if (obj.httpEtag) {
+          headers["ETag"] = obj.httpEtag;
+        }
+        if (!isAllowedMime) {
+          headers["Content-Disposition"] = "attachment";
+        }
+
+        return new Response(obj.body, { status: 200, headers });
+      }
+
       // All routes below require JWT auth
       const auth = await requireAuth(request, env);
       if (!auth) {
@@ -508,9 +567,22 @@ export default {
           return json({ error: "Incorrect password" }, 401, cors);
         }
 
+        const r2Rows = env.STORAGE
+          ? await env.DB.prepare(`SELECT "key" FROM "R2Object" WHERE "userId" = ?`)
+              .bind(userId)
+              .all<{ key: string }>()
+          : { results: [] as Array<{ key: string }> };
+
         await env.DB.prepare(`DELETE FROM "User" WHERE "id" = ?`)
           .bind(userId)
           .run();
+
+        if (r2Rows.results.length > 0) {
+          await deleteR2Keys(
+            env.STORAGE,
+            r2Rows.results.map((r) => r.key)
+          );
+        }
         return json({ deleted: true }, 200, cors);
       }
 
@@ -550,6 +622,26 @@ export default {
           notesRes.results as unknown as Parameters<typeof hydrateNotes>[1]
         );
 
+        let cumulativeBytes = 0;
+        const EXPORT_REASSEMBLE_BUDGET = 25 * 1024 * 1024;
+        for (const note of hydratedNotes) {
+          if (
+            isChunkedPlaceholder(note.content) &&
+            cumulativeBytes < EXPORT_REASSEMBLE_BUDGET
+          ) {
+            const full = await reassembleNoteContent(
+              env.DB,
+              env.STORAGE,
+              note.id,
+              note.content
+            );
+            if (cumulativeBytes + full.length <= EXPORT_REASSEMBLE_BUDGET) {
+              note.content = full;
+              cumulativeBytes += full.length;
+            }
+          }
+        }
+
         return json(
           {
             exportedAt: new Date().toISOString(),
@@ -573,13 +665,13 @@ export default {
         return handleTodayNotes(env.DB, userId, cors);
       }
       if (path === "/api/notes/trash" && method === "DELETE") {
-        return handleEmptyTrash(env.DB, userId, cors);
+        return handleEmptyTrash(env.DB, env.STORAGE, userId, cors);
       }
       if (path === "/api/notes") {
         if (method === "GET") return handleListNotes(env.DB, userId, url, cors);
         if (method === "POST") {
           const body = await parseJsonBody(request);
-          return handleCreateNote(env.DB, userId, body, cors, isAdmin);
+          return handleCreateNote(env.DB, env.STORAGE, userId, body, cors, isAdmin);
         }
       }
 
@@ -587,26 +679,29 @@ export default {
       if (noteActionMatch && method === "POST") {
         const noteId = parseInt(noteActionMatch[1], 10);
         const action = noteActionMatch[2];
-        if (action === "duplicate") return handleDuplicateNote(env.DB, userId, noteId, cors, isAdmin);
-        if (action === "trash") return handleTrashNote(env.DB, userId, noteId, cors);
-        if (action === "restore") return handleRestoreNote(env.DB, userId, noteId, cors);
+        if (action === "duplicate")
+          return handleDuplicateNote(env.DB, env.STORAGE, userId, noteId, cors, isAdmin);
+        if (action === "trash")
+          return handleTrashNote(env.DB, env.STORAGE, userId, noteId, cors);
+        if (action === "restore")
+          return handleRestoreNote(env.DB, env.STORAGE, userId, noteId, cors);
       }
 
       const noteIdMatch = /^\/api\/notes\/(\d+)$/.exec(path);
       if (noteIdMatch) {
         const noteId = parseInt(noteIdMatch[1], 10);
         if (method === "GET") {
-          const note = await getHydratedNoteById(env.DB, userId, noteId);
+          const note = await getHydratedNoteById(env.DB, env.STORAGE, userId, noteId);
           return note
             ? json(note, 200, cors)
             : json({ error: "Note not found" }, 404, cors);
         }
         if (method === "PATCH") {
           const body = await parseJsonBody(request);
-          return handleUpdateNote(env.DB, userId, noteId, body, cors, isAdmin);
+          return handleUpdateNote(env.DB, env.STORAGE, userId, noteId, body, cors, isAdmin);
         }
         if (method === "DELETE") {
-          return handleDeleteNote(env.DB, userId, noteId, cors);
+          return handleDeleteNote(env.DB, env.STORAGE, userId, noteId, cors);
         }
       }
 
@@ -966,15 +1061,113 @@ export default {
         }
       }
 
-      // Uploads (R2 presigning when R2 secrets are configured)
+      // Uploads (native R2 Worker binding preferred, S3 presign fallback)
       if (path === "/api/uploads/status" && method === "GET") {
+        const mode = env.STORAGE
+          ? "direct"
+          : isR2Configured(env)
+            ? "presign"
+            : "inline";
         return json(
           {
-            configured: isR2Configured(env),
+            configured: Boolean(env.STORAGE || isR2Configured(env)),
+            mode,
             maxSizeBytes: MAX_FILE_SIZE_BYTES,
             allowedTypes: ALLOWED_MIME_TYPES,
           },
           200,
+          cors
+        );
+      }
+
+      if (path === "/api/uploads/direct" && method === "POST") {
+        if (!env.STORAGE) {
+          return json(
+            {
+              error:
+                "Cloud storage (Cloudflare R2) is not enabled on this Worker yet.",
+            },
+            503,
+            cors
+          );
+        }
+
+        const contentType = (request.headers.get("Content-Type") || "")
+          .split(";")[0]
+          .trim()
+          .toLowerCase();
+        if (!ALLOWED_MIME_TYPES.includes(contentType)) {
+          return json({ error: "Unsupported file type" }, 400, cors);
+        }
+
+        const rawHeaderName = request.headers.get("X-Filename") || "attachment";
+        let decodedName = rawHeaderName;
+        try {
+          decodedName = decodeURIComponent(rawHeaderName);
+        } catch {
+          decodedName = rawHeaderName;
+        }
+        const safeName = sanitizeFilename(decodedName);
+
+        const contentLengthHeader = request.headers.get("Content-Length");
+        if (contentLengthHeader) {
+          const parsedLen = parseInt(contentLengthHeader, 10);
+          if (Number.isFinite(parsedLen) && parsedLen > MAX_FILE_SIZE_BYTES) {
+            return json({ error: "File size exceeds 10 MB limit" }, 413, cors);
+          }
+        }
+
+        const buf = await request.arrayBuffer();
+        if (buf.byteLength === 0) {
+          return json({ error: "Uploaded file is empty" }, 400, cors);
+        }
+        if (buf.byteLength > MAX_FILE_SIZE_BYTES) {
+          return json({ error: "File size exceeds 10 MB limit" }, 413, cors);
+        }
+
+        const globalBytes = await getGlobalR2Bytes(env.DB);
+        if (globalBytes + buf.byteLength > GLOBAL_R2_CAP_BYTES) {
+          return json(
+            {
+              error:
+                "Global cloud storage safety cap (9 GB free-tier limit) reached. Delete old files to free space.",
+            },
+            507,
+            cors
+          );
+        }
+
+        if (!isAdmin) {
+          const usage = await getUserUsage(env.DB, userId, false);
+          if (usage.usedBytes + buf.byteLength > MAX_USER_STORAGE_BYTES) {
+            return json(
+              {
+                error:
+                  "Storage quota exceeded (50 MB free limit). Delete large files or empty Trash to free space.",
+              },
+              413,
+              cors
+            );
+          }
+        }
+
+        const key = `uploads/${userId}/${Date.now()}-${randomHex(6)}-${safeName}`;
+        await env.STORAGE.put(key, buf, {
+          httpMetadata: { contentType },
+        });
+
+        const now = new Date().toISOString();
+        await env.DB.prepare(
+          `INSERT INTO "R2Object" ("key", "userId", "noteId", "kind", "sizeBytes", "contentType", "createdAt")
+           VALUES (?, ?, NULL, 'upload', ?, ?, ?)`
+        )
+          .bind(key, userId, buf.byteLength, contentType, now)
+          .run();
+
+        const publicUrl = `${url.origin}/api/uploads/file/${key.slice("uploads/".length)}`;
+        return json(
+          { key, publicUrl, sizeBytes: buf.byteLength, contentType },
+          201,
           cors
         );
       }
@@ -1120,6 +1313,31 @@ export default {
     const oneWeekAgo = new Date(now - 7 * 24 * 60 * 60 * 1000).toISOString();
     const thirtyDaysAgo = new Date(now - 30 * 24 * 60 * 60 * 1000).toISOString();
 
+    const cleanupExpiredTrash = async () => {
+      const r2Rows = env.STORAGE
+        ? await env.DB.prepare(
+            `SELECT r."key" FROM "R2Object" r
+             INNER JOIN "Note" n ON n."id" = r."noteId"
+             WHERE n."isTrashed" = 1 AND n."trashedAt" IS NOT NULL AND n."trashedAt" < ?`
+          )
+            .bind(thirtyDaysAgo)
+            .all<{ key: string }>()
+        : { results: [] as Array<{ key: string }> };
+
+      await env.DB.prepare(
+        `DELETE FROM "Note" WHERE "isTrashed" = 1 AND "trashedAt" IS NOT NULL AND "trashedAt" < ?`
+      )
+        .bind(thirtyDaysAgo)
+        .run();
+
+      if (r2Rows.results.length > 0) {
+        await deleteR2Keys(
+          env.STORAGE,
+          r2Rows.results.map((r) => r.key)
+        );
+      }
+    };
+
     ctx.waitUntil(
       Promise.all([
         env.DB.prepare(
@@ -1127,11 +1345,7 @@ export default {
         )
           .bind(oneWeekAgo)
           .run(),
-        env.DB.prepare(
-          `DELETE FROM "Note" WHERE "isTrashed" = 1 AND "trashedAt" IS NOT NULL AND "trashedAt" < ?`
-        )
-          .bind(thirtyDaysAgo)
-          .run(),
+        cleanupExpiredTrash(),
         env.DB.prepare(`DELETE FROM "RateLimit" WHERE "resetAt" < ?`)
           .bind(now)
           .run(),

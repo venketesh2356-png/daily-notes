@@ -2,6 +2,7 @@ import client from './client';
 
 export interface UploadStatusResponse {
   configured: boolean;
+  mode?: 'direct' | 'presign' | 'inline';
   maxSizeBytes: number;
   allowedTypes: string[];
 }
@@ -100,6 +101,7 @@ async function getCachedUploadStatus(): Promise<UploadStatusResponse> {
   if (!cachedStatusPromise) {
     cachedStatusPromise = uploadsApi.getStatus().catch(() => ({
       configured: false,
+      mode: 'inline' as const,
       maxSizeBytes: 10 * 1024 * 1024,
       allowedTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/gif'],
     }));
@@ -124,11 +126,26 @@ export const uploadsApi = {
 
   uploadFile: async (file: File): Promise<string> => {
     const status = await getCachedUploadStatus();
-    if (!status.configured) {
+    if (!status.configured || status.mode === 'inline') {
       return compressImageToDataUrl(file);
     }
 
     try {
+      if (status.mode === 'direct') {
+        const res = await client.post<{ publicUrl: string }>(
+          '/uploads/direct',
+          file,
+          {
+            headers: {
+              'Content-Type': file.type || 'application/octet-stream',
+              'X-Filename': encodeURIComponent(file.name),
+            },
+            transformRequest: [(data) => data],
+          }
+        );
+        return res.data.publicUrl;
+      }
+
       const presigned = await uploadsApi.presignUpload({
         filename: file.name,
         contentType: file.type || 'application/octet-stream',
@@ -149,10 +166,18 @@ export const uploadsApi = {
 
       return presigned.publicUrl;
     } catch (err: unknown) {
-      const httpStatus = (err as { response?: { status?: number } })?.response
-        ?.status;
+      const apiErr = err as {
+        response?: { status?: number; data?: { error?: string } };
+      };
+      const httpStatus = apiErr?.response?.status;
       if (httpStatus === 503) {
         return compressImageToDataUrl(file);
+      }
+      if (
+        (httpStatus === 413 || httpStatus === 507) &&
+        apiErr.response?.data?.error
+      ) {
+        throw new Error(apiErr.response.data.error, { cause: err });
       }
       throw err;
     }

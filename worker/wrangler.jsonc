@@ -16,6 +16,12 @@
       "database_id": "4de0f8b1-8bc6-4922-be54-7924be7602df"
     }
   ],
+  "r2_buckets": [
+    {
+      "binding": "STORAGE",
+      "bucket_name": "daily-notes-storage"
+    }
+  ],
   "triggers": {
     "crons": ["0 * * * *"]
   },

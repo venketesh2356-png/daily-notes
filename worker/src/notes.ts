@@ -1,5 +1,6 @@
 import { json } from "./http";
 
+const R2_NOTE_THRESHOLD = 100_000;
 const CHUNK_THRESHOLD = 400_000;
 const CHUNK_SIZE = 400_000;
 const HTML_MARKER = "<!--DAILY_NOTES_HTML_DOCUMENT-->";
@@ -7,13 +8,49 @@ const HTML_LIKE = `${HTML_MARKER}%`;
 const CHUNKED_PREFIX = "<!--DAILY_NOTES_CHUNKED:";
 export const MAX_USER_STORAGE_BYTES = 50 * 1024 * 1024;
 export const MAX_USER_NOTES = 2000;
+export const GLOBAL_R2_CAP_BYTES = 9 * 1024 * 1024 * 1024;
+
+export async function getGlobalR2Bytes(db: D1Database): Promise<number> {
+  const row = await db
+    .prepare(`SELECT COALESCE(SUM("sizeBytes"), 0) AS "totalBytes" FROM "R2Object"`)
+    .first<{ totalBytes: number | null }>();
+  return Number(row?.totalBytes ?? 0);
+}
+
+export async function deleteR2Keys(
+  storage: R2Bucket | undefined,
+  keys: string[]
+): Promise<void> {
+  if (!storage || keys.length === 0) return;
+  const BATCH_SIZE = 500;
+  for (let i = 0; i < keys.length; i += BATCH_SIZE) {
+    const batch = keys.slice(i, i + BATCH_SIZE);
+    try {
+      await storage.delete(batch);
+    } catch (err) {
+      console.error(
+        JSON.stringify({
+          level: "error",
+          action: "r2_delete",
+          count: batch.length,
+          error: err instanceof Error ? err.message : String(err),
+        })
+      );
+    }
+  }
+}
+
+export function extractR2Key(storedContent: string): string | null {
+  const match = /<!--DAILY_NOTES_CHUNKED:\d+:R2:([^>]+)-->/.exec(storedContent);
+  return match ? match[1] : null;
+}
 
 export async function getUserUsage(
   db: D1Database,
   userId: number,
   unlimited = false
 ) {
-  const [noteStats, chunkStats, modStats] = await Promise.all([
+  const [noteStats, chunkStats, modStats, r2Stats] = await Promise.all([
     db
       .prepare(
         `SELECT COUNT(*) AS "noteCount",
@@ -38,13 +75,21 @@ export async function getUserUsage(
       )
       .bind(userId)
       .first<{ modBytes: number | null }>(),
+    db
+      .prepare(
+        `SELECT COALESCE(SUM("sizeBytes"), 0) AS "r2Bytes"
+         FROM "R2Object" WHERE "userId" = ?`
+      )
+      .bind(userId)
+      .first<{ r2Bytes: number | null }>(),
   ]);
 
   const noteCount = Number(noteStats?.noteCount ?? 0);
   const usedBytes =
     Number(noteStats?.inlineBytes ?? 0) +
     Number(chunkStats?.chunkBytes ?? 0) +
-    Number(modStats?.modBytes ?? 0);
+    Number(modStats?.modBytes ?? 0) +
+    Number(r2Stats?.r2Bytes ?? 0);
   const percentUsed = unlimited
     ? 0
     : Math.min(
@@ -62,11 +107,15 @@ export async function getUserUsage(
   };
 }
 
-function isChunkedPlaceholder(content: string): boolean {
+export function isChunkedPlaceholder(content: string): boolean {
   return content.includes(CHUNKED_PREFIX);
 }
 
-function buildChunkedPlaceholder(content: string): string {
+function buildChunkedPlaceholder(
+  content: string,
+  r2Key?: string,
+  byteLength?: number
+): string {
   const isHtml = content.startsWith(HTML_MARKER);
   const rawPreview = isHtml
     ? content
@@ -78,38 +127,86 @@ function buildChunkedPlaceholder(content: string): string {
         .trim()
         .slice(0, 180)
     : content.slice(0, 180);
-  const tag = `${CHUNKED_PREFIX}${content.length}-->`;
+  const tag = r2Key
+    ? `${CHUNKED_PREFIX}${byteLength ?? content.length}:R2:${r2Key}-->`
+    : `${CHUNKED_PREFIX}${content.length}-->`;
   return isHtml ? `${HTML_MARKER}\n${tag}\n${rawPreview}` : `${tag}\n${rawPreview}`;
 }
 
 async function saveNoteContent(
   db: D1Database,
+  storage: R2Bucket | undefined,
+  userId: number,
   noteId: number,
   content: string
 ): Promise<string> {
   await db.prepare(`DELETE FROM "NoteChunk" WHERE "noteId" = ?`).bind(noteId).run();
-  if (content.length <= CHUNK_THRESHOLD) {
-    return content;
-  }
-  for (let offset = 0, idx = 0; offset < content.length; offset += CHUNK_SIZE, idx++) {
-    const chunk = content.slice(offset, offset + CHUNK_SIZE);
+
+  if (storage && content.length > R2_NOTE_THRESHOLD) {
+    const bytes = new TextEncoder().encode(content);
+    const r2Key = `notes/${userId}/${noteId}.txt`;
+    await storage.put(r2Key, bytes, {
+      httpMetadata: { contentType: "text/plain; charset=utf-8" },
+    });
+    const now = new Date().toISOString();
     await db
       .prepare(
-        `INSERT INTO "NoteChunk" ("noteId", "chunkIndex", "content") VALUES (?, ?, ?)`
+        `INSERT INTO "R2Object" ("key", "userId", "noteId", "kind", "sizeBytes", "contentType", "createdAt")
+         VALUES (?, ?, ?, 'note', ?, 'text/plain; charset=utf-8', ?)
+         ON CONFLICT("key") DO UPDATE SET
+           "sizeBytes" = excluded."sizeBytes",
+           "createdAt" = excluded."createdAt"`
       )
-      .bind(noteId, idx, chunk)
+      .bind(r2Key, userId, noteId, bytes.byteLength, now)
       .run();
+    return buildChunkedPlaceholder(content, r2Key, bytes.byteLength);
   }
-  return buildChunkedPlaceholder(content);
+
+  if (storage) {
+    const oldObjs = await db
+      .prepare(`SELECT "key" FROM "R2Object" WHERE "noteId" = ?`)
+      .bind(noteId)
+      .all<{ key: string }>();
+    if (oldObjs.results.length > 0) {
+      await db.prepare(`DELETE FROM "R2Object" WHERE "noteId" = ?`).bind(noteId).run();
+      await deleteR2Keys(
+        storage,
+        oldObjs.results.map((r) => r.key)
+      );
+    }
+  }
+
+  if (!storage && content.length > CHUNK_THRESHOLD) {
+    for (let offset = 0, idx = 0; offset < content.length; offset += CHUNK_SIZE, idx++) {
+      const chunk = content.slice(offset, offset + CHUNK_SIZE);
+      await db
+        .prepare(
+          `INSERT INTO "NoteChunk" ("noteId", "chunkIndex", "content") VALUES (?, ?, ?)`
+        )
+        .bind(noteId, idx, chunk)
+        .run();
+    }
+    return buildChunkedPlaceholder(content);
+  }
+
+  return content;
 }
 
-async function reassembleNoteContent(
+export async function reassembleNoteContent(
   db: D1Database,
+  storage: R2Bucket | undefined,
   noteId: number,
   storedContent: string
 ): Promise<string> {
   if (!isChunkedPlaceholder(storedContent)) {
     return storedContent;
+  }
+  const r2Key = extractR2Key(storedContent);
+  if (r2Key && storage) {
+    const obj = await storage.get(r2Key);
+    if (obj) {
+      return await obj.text();
+    }
   }
   const chunksRes = await db
     .prepare(
@@ -303,6 +400,7 @@ export async function hydrateNotes(db: D1Database, noteRows: NoteRow[]) {
 
 export async function getHydratedNoteById(
   db: D1Database,
+  storage: R2Bucket | undefined,
   userId: number,
   id: number
 ) {
@@ -311,7 +409,7 @@ export async function getHydratedNoteById(
     .bind(id, userId)
     .first<NoteRow>();
   if (!row) return null;
-  row.content = await reassembleNoteContent(db, id, row.content);
+  row.content = await reassembleNoteContent(db, storage, id, row.content);
   const hydrated = await hydrateNotes(db, [row]);
   return hydrated[0] ?? null;
 }
@@ -493,6 +591,7 @@ export async function handleTodayNotes(
 
 export async function handleCreateNote(
   db: D1Database,
+  storage: R2Bucket | undefined,
   userId: number,
   body: Record<string, unknown>,
   cors: Record<string, string>,
@@ -503,6 +602,7 @@ export async function handleCreateNote(
       ? body.title.trim().slice(0, 200)
       : "Untitled Note";
   const content = typeof body.content === "string" ? body.content : "";
+  const contentBytes = new TextEncoder().encode(content).byteLength;
   const noteDate = body.noteDate
     ? new Date(String(body.noteDate)).toISOString()
     : new Date().toISOString();
@@ -538,7 +638,7 @@ export async function handleCreateNote(
         cors
       );
     }
-    if (usage.usedBytes + content.length > MAX_USER_STORAGE_BYTES) {
+    if (usage.usedBytes + contentBytes > MAX_USER_STORAGE_BYTES) {
       return json(
         {
           error:
@@ -550,9 +650,28 @@ export async function handleCreateNote(
     }
   }
 
+  const shouldOffloadR2 = Boolean(storage && content.length > R2_NOTE_THRESHOLD);
+  const shouldChunkD1 = Boolean(!storage && content.length > CHUNK_THRESHOLD);
+
+  if (shouldOffloadR2) {
+    const globalBytes = await getGlobalR2Bytes(db);
+    if (globalBytes + contentBytes > GLOBAL_R2_CAP_BYTES) {
+      return json(
+        {
+          error:
+            "Global cloud storage safety cap (9 GB free-tier limit) reached. Delete old files to free space.",
+        },
+        507,
+        cors
+      );
+    }
+  }
+
   const now = new Date().toISOString();
   const initialContent =
-    content.length > CHUNK_THRESHOLD ? buildChunkedPlaceholder(content) : content;
+    shouldOffloadR2 || shouldChunkD1
+      ? buildChunkedPlaceholder(content)
+      : content;
   const insertRes = await db
     .prepare(
       `INSERT INTO "Note" ("title", "content", "createdAt", "updatedAt", "noteDate", "userId", "folderId", "isPinned", "isFavorite", "icon", "coverColor")
@@ -575,8 +694,19 @@ export async function handleCreateNote(
 
   const noteId = Number(insertRes.meta.last_row_id);
 
-  if (content.length > CHUNK_THRESHOLD) {
-    await saveNoteContent(db, noteId, content);
+  if (shouldOffloadR2) {
+    try {
+      const placeholder = await saveNoteContent(db, storage, userId, noteId, content);
+      await db
+        .prepare(`UPDATE "Note" SET "content" = ? WHERE "id" = ?`)
+        .bind(placeholder, noteId)
+        .run();
+    } catch (err) {
+      await db.prepare(`DELETE FROM "Note" WHERE "id" = ?`).bind(noteId).run();
+      throw err;
+    }
+  } else if (shouldChunkD1) {
+    await saveNoteContent(db, storage, userId, noteId, content);
   }
 
   if (Array.isArray(body.tagIds) && body.tagIds.length > 0) {
@@ -616,12 +746,13 @@ export async function handleCreateNote(
     if (stmts.length > 0) await db.batch(stmts);
   }
 
-  const created = await getHydratedNoteById(db, userId, noteId);
+  const created = await getHydratedNoteById(db, storage, userId, noteId);
   return json(created, 201, cors);
 }
 
 export async function handleUpdateNote(
   db: D1Database,
+  storage: R2Bucket | undefined,
   userId: number,
   noteId: number,
   body: Record<string, unknown>,
@@ -654,8 +785,18 @@ export async function handleUpdateNote(
     binds.push(body.title.trim().slice(0, 200) || "Untitled Note");
   }
   if (typeof body.content === "string" && !isChunkedPlaceholder(body.content)) {
-    let existingBytes = existing.content.length;
-    if (isChunkedPlaceholder(existing.content)) {
+    const existingR2Key = extractR2Key(existing.content);
+    let existingBytes = new TextEncoder().encode(existing.content).byteLength;
+    let existingR2Bytes = 0;
+
+    if (existingR2Key) {
+      const r2Row = await db
+        .prepare(`SELECT "sizeBytes" FROM "R2Object" WHERE "key" = ?`)
+        .bind(existingR2Key)
+        .first<{ sizeBytes: number | null }>();
+      existingR2Bytes = Number(r2Row?.sizeBytes ?? 0);
+      existingBytes = existingR2Bytes;
+    } else if (isChunkedPlaceholder(existing.content)) {
       const chunkRow = await db
         .prepare(
           `SELECT COALESCE(SUM(LENGTH("content")), 0) AS "bytes" FROM "NoteChunk" WHERE "noteId" = ?`
@@ -664,7 +805,9 @@ export async function handleUpdateNote(
         .first<{ bytes: number | null }>();
       existingBytes = Number(chunkRow?.bytes ?? 0);
     }
-    const delta = Math.max(0, body.content.length - existingBytes);
+
+    const incomingBytes = new TextEncoder().encode(body.content).byteLength;
+    const delta = Math.max(0, incomingBytes - existingBytes);
     if (!unlimited && delta > 0) {
       const usage = await getUserUsage(db, userId, false);
       if (usage.usedBytes + delta > MAX_USER_STORAGE_BYTES) {
@@ -678,7 +821,31 @@ export async function handleUpdateNote(
         );
       }
     }
-    const storedContent = await saveNoteContent(db, noteId, body.content);
+
+    if (storage && body.content.length > R2_NOTE_THRESHOLD) {
+      const r2Delta = Math.max(0, incomingBytes - existingR2Bytes);
+      if (r2Delta > 0) {
+        const globalBytes = await getGlobalR2Bytes(db);
+        if (globalBytes + r2Delta > GLOBAL_R2_CAP_BYTES) {
+          return json(
+            {
+              error:
+                "Global cloud storage safety cap (9 GB free-tier limit) reached. Delete old files to free space.",
+            },
+            507,
+            cors
+          );
+        }
+      }
+    }
+
+    const storedContent = await saveNoteContent(
+      db,
+      storage,
+      userId,
+      noteId,
+      body.content
+    );
     sets.push(`"content" = ?`);
     binds.push(storedContent);
   }
@@ -778,24 +945,26 @@ export async function handleUpdateNote(
     if (stmts.length > 0) await db.batch(stmts);
   }
 
-  const updated = await getHydratedNoteById(db, userId, noteId);
+  const updated = await getHydratedNoteById(db, storage, userId, noteId);
   return json(updated, 200, cors);
 }
 
 export async function handleDuplicateNote(
   db: D1Database,
+  storage: R2Bucket | undefined,
   userId: number,
   noteId: number,
   cors: Record<string, string>,
   unlimited = false
 ): Promise<Response> {
-  const source = await getHydratedNoteById(db, userId, noteId);
+  const source = await getHydratedNoteById(db, storage, userId, noteId);
   if (!source) {
     return json({ error: "Note not found" }, 404, cors);
   }
 
   return handleCreateNote(
     db,
+    storage,
     userId,
     {
       title: `${source.title} (Copy)`,
@@ -819,12 +988,14 @@ export async function handleDuplicateNote(
 
 export async function handleTrashNote(
   db: D1Database,
+  storage: R2Bucket | undefined,
   userId: number,
   noteId: number,
   cors: Record<string, string>
 ): Promise<Response> {
   return handleUpdateNote(
     db,
+    storage,
     userId,
     noteId,
     { isTrashed: true, isPinned: false },
@@ -834,37 +1005,71 @@ export async function handleTrashNote(
 
 export async function handleRestoreNote(
   db: D1Database,
+  storage: R2Bucket | undefined,
   userId: number,
   noteId: number,
   cors: Record<string, string>
 ): Promise<Response> {
-  return handleUpdateNote(db, userId, noteId, { isTrashed: false }, cors);
+  return handleUpdateNote(db, storage, userId, noteId, { isTrashed: false }, cors);
 }
 
 export async function handleEmptyTrash(
   db: D1Database,
+  storage: R2Bucket | undefined,
   userId: number,
   cors: Record<string, string>
 ): Promise<Response> {
+  const r2Rows = storage
+    ? await db
+        .prepare(
+          `SELECT r."key" FROM "R2Object" r
+           INNER JOIN "Note" n ON n."id" = r."noteId"
+           WHERE n."userId" = ? AND n."isTrashed" = 1`
+        )
+        .bind(userId)
+        .all<{ key: string }>()
+    : { results: [] as Array<{ key: string }> };
+
   const res = await db
     .prepare(`DELETE FROM "Note" WHERE "userId" = ? AND "isTrashed" = 1`)
     .bind(userId)
     .run();
+
+  if (r2Rows.results.length > 0) {
+    await deleteR2Keys(
+      storage,
+      r2Rows.results.map((r) => r.key)
+    );
+  }
   return json({ deletedCount: Number(res.meta.changes ?? 0) }, 200, cors);
 }
 
 export async function handleDeleteNote(
   db: D1Database,
+  storage: R2Bucket | undefined,
   userId: number,
   noteId: number,
   cors: Record<string, string>
 ): Promise<Response> {
+  const r2Rows = storage
+    ? await db
+        .prepare(`SELECT "key" FROM "R2Object" WHERE "noteId" = ? AND "userId" = ?`)
+        .bind(noteId, userId)
+        .all<{ key: string }>()
+    : { results: [] as Array<{ key: string }> };
+
   const res = await db
     .prepare(`DELETE FROM "Note" WHERE "id" = ? AND "userId" = ?`)
     .bind(noteId, userId)
     .run();
   if (!res.meta.changes) {
     return json({ error: "Note not found" }, 404, cors);
+  }
+  if (r2Rows.results.length > 0) {
+    await deleteR2Keys(
+      storage,
+      r2Rows.results.map((r) => r.key)
+    );
   }
   return json(null, 204, cors);
 }

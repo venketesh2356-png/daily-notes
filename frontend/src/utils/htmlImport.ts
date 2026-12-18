@@ -44,7 +44,7 @@ export function extractHtmlTitle(rawHtml: string, filename: string): string {
 
 export function htmlToPlainSnippet(rawHtml: string, maxLen = 180): string {
   try {
-    const cleaned = rawHtml.replace(/<!--DAILY_NOTES_CHUNKED:\d+-->\s*/g, '');
+    const cleaned = rawHtml.replace(/<!--DAILY_NOTES_CHUNKED:[^>]+-->\s*/g, '');
     const doc = new DOMParser().parseFromString(cleaned, 'text/html');
     doc
       .querySelectorAll('script, style, noscript, svg, template')

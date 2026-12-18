@@ -112,3 +112,16 @@ CREATE TABLE IF NOT EXISTS "RecoveryKey" (
   "createdAt" TEXT NOT NULL,
   CONSTRAINT "RecoveryKey_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS "R2Object" (
+  "key" TEXT NOT NULL PRIMARY KEY,
+  "userId" INTEGER NOT NULL REFERENCES "User"("id") ON DELETE CASCADE,
+  "noteId" INTEGER REFERENCES "Note"("id") ON DELETE CASCADE,
+  "kind" TEXT NOT NULL,
+  "sizeBytes" INTEGER NOT NULL,
+  "contentType" TEXT NOT NULL DEFAULT 'application/octet-stream',
+  "createdAt" TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS "R2Object_userId_idx" ON "R2Object"("userId");
+CREATE INDEX IF NOT EXISTS "R2Object_noteId_idx" ON "R2Object"("noteId");

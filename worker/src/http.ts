@@ -1,6 +1,7 @@
 import { verifyJwt } from "./crypto";
 
 export interface WorkerEnv extends Cloudflare.Env {
+  STORAGE?: R2Bucket;
   JWT_SECRET?: string;
   PUBLIC_SIGNUP_ENABLED?: string;
   INVITE_CODE?: string;
@@ -62,7 +63,7 @@ export function buildCorsHeaders(
 
   const headers: Record<string, string> = {
     "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Headers": "Content-Type,Authorization,X-Filename",
     "Access-Control-Allow-Credentials": "true",
     Vary: "Origin",
   };
