@@ -110,6 +110,7 @@ export async function requireAuth(
   if (!auth || !auth.startsWith("Bearer ")) return null;
   const token = auth.slice(7).trim();
   if (!token) return null;
-  const secret = env.JWT_SECRET || "fallback-dev-secret-change-me";
+  const secret = env.JWT_SECRET?.trim();
+  if (!secret) return null;
   return verifyJwt(token, secret);
 }

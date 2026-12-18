@@ -20,6 +20,6 @@
     "crons": ["0 * * * *"]
   },
   "vars": {
-    "CORS_ORIGINS": "https://daily-notes-dxf.pages.dev,https://deluxe-phoenix-85394d.netlify.app,http://localhost:5173,http://localhost:4173,capacitor://localhost,https://localhost,http://localhost"
+    "CORS_ORIGINS": "https://daily-notes-dxf.pages.dev,http://localhost:5173,http://localhost:4173,capacitor://localhost,https://localhost,http://localhost"
   }
 }

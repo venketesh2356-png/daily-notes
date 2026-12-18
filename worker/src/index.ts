@@ -40,7 +40,11 @@ const ALLOWED_MIME_TYPES = [
 ];
 
 function getJwtSecret(env: WorkerEnv): string {
-  return env.JWT_SECRET || "fallback-dev-secret-change-me";
+  const secret = env.JWT_SECRET?.trim();
+  if (!secret) {
+    throw new Error("JWT_SECRET is not configured");
+  }
+  return secret;
 }
 
 function isR2Configured(env: WorkerEnv): boolean {
