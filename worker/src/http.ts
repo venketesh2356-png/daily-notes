@@ -50,7 +50,9 @@ export function buildCorsHeaders(
         const parsed = new URL(origin);
         if (
           parsed.protocol === "https:" &&
-          (parsed.hostname === "daily-notes-dxf.pages.dev" ||
+          (parsed.hostname === "daily-notes-os.pages.dev" ||
+            parsed.hostname.endsWith(".daily-notes-os.pages.dev") ||
+            parsed.hostname === "daily-notes-dxf.pages.dev" ||
             parsed.hostname.endsWith(".daily-notes-dxf.pages.dev"))
         ) {
           allowedOrigin = origin;
