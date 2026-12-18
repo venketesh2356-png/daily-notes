@@ -5,6 +5,55 @@ const CHUNK_SIZE = 400_000;
 const HTML_MARKER = "<!--DAILY_NOTES_HTML_DOCUMENT-->";
 const HTML_LIKE = `${HTML_MARKER}%`;
 const CHUNKED_PREFIX = "<!--DAILY_NOTES_CHUNKED:";
+export const MAX_USER_STORAGE_BYTES = 50 * 1024 * 1024;
+export const MAX_USER_NOTES = 500;
+
+export async function getUserUsage(db: D1Database, userId: number) {
+  const [noteStats, chunkStats, modStats] = await Promise.all([
+    db
+      .prepare(
+        `SELECT COUNT(*) AS "noteCount",
+                COALESCE(SUM(CASE WHEN "content" LIKE '%<!--DAILY_NOTES_CHUNKED:%' THEN 0 ELSE LENGTH("content") END), 0) AS "inlineBytes"
+         FROM "Note" WHERE "userId" = ?`
+      )
+      .bind(userId)
+      .first<{ noteCount: number | null; inlineBytes: number | null }>(),
+    db
+      .prepare(
+        `SELECT COALESCE(SUM(LENGTH(c."content")), 0) AS "chunkBytes"
+         FROM "NoteChunk" c
+         INNER JOIN "Note" n ON n."id" = c."noteId"
+         WHERE n."userId" = ?`
+      )
+      .bind(userId)
+      .first<{ chunkBytes: number | null }>(),
+    db
+      .prepare(
+        `SELECT COALESCE(SUM(LENGTH("data")), 0) AS "modBytes"
+         FROM "WorkspaceModule" WHERE "userId" = ?`
+      )
+      .bind(userId)
+      .first<{ modBytes: number | null }>(),
+  ]);
+
+  const noteCount = Number(noteStats?.noteCount ?? 0);
+  const usedBytes =
+    Number(noteStats?.inlineBytes ?? 0) +
+    Number(chunkStats?.chunkBytes ?? 0) +
+    Number(modStats?.modBytes ?? 0);
+  const percentUsed = Math.min(
+    100,
+    Math.round((usedBytes / MAX_USER_STORAGE_BYTES) * 1000) / 10
+  );
+
+  return {
+    usedBytes,
+    maxBytes: MAX_USER_STORAGE_BYTES,
+    noteCount,
+    maxNotes: MAX_USER_NOTES,
+    percentUsed,
+  };
+}
 
 function isChunkedPlaceholder(content: string): boolean {
   return content.includes(CHUNKED_PREFIX);
@@ -469,6 +518,28 @@ export async function handleCreateNote(
     }
   }
 
+  const usage = await getUserUsage(db, userId);
+  if (usage.noteCount >= MAX_USER_NOTES) {
+    return json(
+      {
+        error:
+          "Account note limit reached (max 500 notes). Empty Trash or delete old notes to continue.",
+      },
+      403,
+      cors
+    );
+  }
+  if (usage.usedBytes + content.length > MAX_USER_STORAGE_BYTES) {
+    return json(
+      {
+        error:
+          "Storage quota exceeded (50 MB free limit). Delete large HTML files or empty Trash to free space.",
+      },
+      413,
+      cors
+    );
+  }
+
   const now = new Date().toISOString();
   const initialContent =
     content.length > CHUNK_THRESHOLD ? buildChunkedPlaceholder(content) : content;
@@ -572,6 +643,30 @@ export async function handleUpdateNote(
     binds.push(body.title.trim().slice(0, 200) || "Untitled Note");
   }
   if (typeof body.content === "string" && !isChunkedPlaceholder(body.content)) {
+    let existingBytes = existing.content.length;
+    if (isChunkedPlaceholder(existing.content)) {
+      const chunkRow = await db
+        .prepare(
+          `SELECT COALESCE(SUM(LENGTH("content")), 0) AS "bytes" FROM "NoteChunk" WHERE "noteId" = ?`
+        )
+        .bind(noteId)
+        .first<{ bytes: number | null }>();
+      existingBytes = Number(chunkRow?.bytes ?? 0);
+    }
+    const delta = Math.max(0, body.content.length - existingBytes);
+    if (delta > 0) {
+      const usage = await getUserUsage(db, userId);
+      if (usage.usedBytes + delta > MAX_USER_STORAGE_BYTES) {
+        return json(
+          {
+            error:
+              "Storage quota exceeded (50 MB free limit). Delete large HTML files or empty Trash to free space.",
+          },
+          413,
+          cors
+        );
+      }
+    }
     const storedContent = await saveNoteContent(db, noteId, body.content);
     sets.push(`"content" = ?`);
     binds.push(storedContent);

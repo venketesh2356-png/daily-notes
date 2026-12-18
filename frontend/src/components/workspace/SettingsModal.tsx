@@ -1,7 +1,9 @@
 import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { authApi } from '../../api/auth';
 import type { User } from '../../types';
+import { formatByteSize } from '../../utils/htmlImport';
 import {
   DownloadIcon,
   KeyIcon,
@@ -33,6 +35,12 @@ export default function SettingsModal({
   const [deletePassword, setDeletePassword] = useState('');
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+
+  const { data: usage } = useQuery({
+    queryKey: ['auth', 'usage'],
+    queryFn: () => authApi.getUsage(),
+    enabled: open,
+  });
 
   if (!open) return null;
 
@@ -131,6 +139,34 @@ export default function SettingsModal({
         </div>
 
         <div className="p-6 space-y-6">
+          {/* Storage & Fair Usage */}
+          <section className="p-3.5 rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#0f1117] space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-zinc-700 dark:text-zinc-200">
+                Cloud Storage &amp; Quota
+              </span>
+              <span className="font-mono text-[11px] text-zinc-500">
+                {usage
+                  ? `${formatByteSize(usage.usedBytes)} / ${formatByteSize(
+                      usage.maxBytes
+                    )} · ${usage.noteCount}/${usage.maxNotes} items`
+                  : 'Loading...'}
+              </span>
+            </div>
+            <div className="h-2 rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all ${
+                  (usage?.percentUsed ?? 0) > 90
+                    ? 'bg-rose-500'
+                    : (usage?.percentUsed ?? 0) > 75
+                    ? 'bg-amber-500'
+                    : 'bg-indigo-600'
+                }`}
+                style={{ width: `${Math.min(100, usage?.percentUsed ?? 0)}%` }}
+              />
+            </div>
+          </section>
+
           {/* Change Password */}
           <section className="space-y-3">
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
@@ -211,7 +247,16 @@ export default function SettingsModal({
                 rel="noopener noreferrer"
                 className="text-indigo-600 dark:text-indigo-400 hover:underline font-medium"
               >
-                Read Privacy Policy
+                Privacy Policy
+              </a>
+              {' · '}
+              <a
+                href="/terms.html"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-indigo-600 dark:text-indigo-400 hover:underline font-medium"
+              >
+                Terms of Service
               </a>
             </p>
           </section>

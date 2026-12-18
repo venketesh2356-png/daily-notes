@@ -2,6 +2,8 @@ import { verifyJwt } from "./crypto";
 
 export interface WorkerEnv extends Cloudflare.Env {
   JWT_SECRET?: string;
+  PUBLIC_SIGNUP_ENABLED?: string;
+  INVITE_CODE?: string;
   R2_ACCOUNT_ID?: string;
   R2_ACCESS_KEY_ID?: string;
   R2_SECRET_ACCESS_KEY?: string;
@@ -9,6 +11,14 @@ export interface WorkerEnv extends Cloudflare.Env {
   R2_PUBLIC_URL?: string;
   S3_ENDPOINT?: string;
   S3_REGION?: string;
+}
+
+export function getClientIp(request: Request): string {
+  const cfIp = request.headers.get("CF-Connecting-IP");
+  if (cfIp) return cfIp.trim();
+  const xff = request.headers.get("X-Forwarded-For");
+  if (xff) return xff.split(",")[0].trim() || "unknown";
+  return "unknown";
 }
 
 export function buildCorsHeaders(
@@ -42,7 +52,7 @@ export function buildCorsHeaders(
   }
 
   const headers: Record<string, string> = {
-    "Access-Control-Allow-Methods": "GET,POST,PATCH,DELETE,OPTIONS",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type,Authorization",
     "Access-Control-Allow-Credentials": "true",
     Vary: "Origin",

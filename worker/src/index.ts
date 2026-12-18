@@ -7,6 +7,7 @@ import {
 } from "./crypto";
 import {
   buildCorsHeaders,
+  getClientIp,
   json,
   parseJsonBody,
   requireAuth,
@@ -14,6 +15,7 @@ import {
 } from "./http";
 import {
   getHydratedNoteById,
+  getUserUsage,
   handleCreateNote,
   handleDeleteNote,
   handleDuplicateNote,
@@ -25,6 +27,7 @@ import {
   handleTrashNote,
   handleUpdateNote,
   hydrateNotes,
+  MAX_USER_STORAGE_BYTES,
 } from "./notes";
 
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
@@ -69,6 +72,44 @@ function sanitizeFilename(name: string): string {
   );
 }
 
+async function checkRateLimit(
+  db: D1Database,
+  key: string,
+  maxRequests: number,
+  windowMs: number
+): Promise<{ allowed: boolean; retryAfterSec: number }> {
+  const now = Date.now();
+  const row = await db
+    .prepare(`SELECT "count", "resetAt" FROM "RateLimit" WHERE "key" = ?`)
+    .bind(key)
+    .first<{ count: number; resetAt: number }>();
+
+  if (!row || row.resetAt <= now) {
+    await db
+      .prepare(
+        `INSERT INTO "RateLimit" ("key", "count", "resetAt")
+         VALUES (?, 1, ?)
+         ON CONFLICT("key") DO UPDATE SET
+           "count" = 1,
+           "resetAt" = excluded."resetAt"`
+      )
+      .bind(key, now + windowMs)
+      .run();
+    return { allowed: true, retryAfterSec: 0 };
+  }
+
+  if (row.count >= maxRequests) {
+    const retryAfterSec = Math.max(1, Math.ceil((row.resetAt - now) / 1000));
+    return { allowed: false, retryAfterSec };
+  }
+
+  await db
+    .prepare(`UPDATE "RateLimit" SET "count" = "count" + 1 WHERE "key" = ?`)
+    .bind(key)
+    .run();
+  return { allowed: true, retryAfterSec: 0 };
+}
+
 export default {
   async fetch(
     request: Request,
@@ -95,9 +136,60 @@ export default {
         );
       }
 
+      // Public auth config (signup status & invite requirement)
+      if (method === "GET" && path === "/api/auth/config") {
+        return json(
+          {
+            publicSignupEnabled: env.PUBLIC_SIGNUP_ENABLED !== "false",
+            inviteCodeRequired: Boolean(env.INVITE_CODE && env.INVITE_CODE.trim()),
+          },
+          200,
+          cors
+        );
+      }
+
       // Auth: register / login
       if (method === "POST" && path === "/api/auth/register") {
-        const body = await parseJsonBody<{ email?: string; password?: string }>(request);
+        if (env.PUBLIC_SIGNUP_ENABLED === "false") {
+          return json(
+            { error: "Public signups are currently paused" },
+            403,
+            cors
+          );
+        }
+
+        const rl = await checkRateLimit(
+          env.DB,
+          `reg:${getClientIp(request)}`,
+          5,
+          60 * 60 * 1000
+        );
+        if (!rl.allowed) {
+          return json(
+            { error: "Too many signup attempts. Please try again later." },
+            429,
+            { ...cors, "Retry-After": String(rl.retryAfterSec) }
+          );
+        }
+
+        const body = await parseJsonBody<{
+          email?: string;
+          password?: string;
+          inviteCode?: string;
+        }>(request);
+
+        if (env.INVITE_CODE && env.INVITE_CODE.trim()) {
+          const supplied =
+            typeof body.inviteCode === "string" ? body.inviteCode.trim() : "";
+          if (supplied !== env.INVITE_CODE.trim()) {
+            return json(
+              { error: "A valid invite code is required to register" },
+              403,
+              cors
+            );
+          }
+        }
+
         const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
         const password = typeof body.password === "string" ? body.password : "";
 
@@ -129,6 +221,20 @@ export default {
       }
 
       if (method === "POST" && path === "/api/auth/login") {
+        const rl = await checkRateLimit(
+          env.DB,
+          `login:${getClientIp(request)}`,
+          15,
+          15 * 60 * 1000
+        );
+        if (!rl.allowed) {
+          return json(
+            { error: "Too many login attempts. Please wait a few minutes." },
+            429,
+            { ...cors, "Retry-After": String(rl.retryAfterSec) }
+          );
+        }
+
         const body = await parseJsonBody<{ email?: string; password?: string }>(request);
         const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
         const password = typeof body.password === "string" ? body.password : "";
@@ -230,8 +336,12 @@ export default {
         return json({ deleted: true }, 200, cors);
       }
 
+      if (method === "GET" && path === "/api/auth/usage") {
+        return json(await getUserUsage(env.DB, userId), 200, cors);
+      }
+
       if (method === "GET" && path === "/api/auth/export") {
-        const [user, foldersRes, tagsRes, notesRes] = await Promise.all([
+        const [user, foldersRes, tagsRes, notesRes, modulesRes] = await Promise.all([
           env.DB.prepare(`SELECT "id", "email", "createdAt" FROM "User" WHERE "id" = ?`)
             .bind(userId)
             .first(),
@@ -245,6 +355,11 @@ export default {
             .all(),
           env.DB.prepare(
             `SELECT * FROM "Note" WHERE "userId" = ? ORDER BY "updatedAt" DESC`
+          )
+            .bind(userId)
+            .all(),
+          env.DB.prepare(
+            `SELECT "moduleKey", "data", "updatedAt" FROM "WorkspaceModule" WHERE "userId" = ?`
           )
             .bind(userId)
             .all(),
@@ -265,6 +380,7 @@ export default {
             folders: foldersRes.results,
             tags: tagsRes.results,
             notes: hydratedNotes,
+            workspaceModules: modulesRes.results,
           },
           200,
           cors
@@ -769,6 +885,14 @@ export default {
               cors
             );
           }
+          const usage = await getUserUsage(env.DB, userId);
+          if (usage.usedBytes + serialized.length > MAX_USER_STORAGE_BYTES) {
+            return json(
+              { error: "Storage quota exceeded (50 MB free limit)" },
+              413,
+              cors
+            );
+          }
           const now = new Date().toISOString();
           await env.DB.prepare(
             `INSERT INTO "WorkspaceModule" ("userId", "moduleKey", "data", "updatedAt")
@@ -827,6 +951,9 @@ export default {
           `DELETE FROM "Note" WHERE "isTrashed" = 1 AND "trashedAt" IS NOT NULL AND "trashedAt" < ?`
         )
           .bind(thirtyDaysAgo)
+          .run(),
+        env.DB.prepare(`DELETE FROM "RateLimit" WHERE "resetAt" < ?`)
+          .bind(now)
           .run(),
       ]).catch((err) => {
         console.error(

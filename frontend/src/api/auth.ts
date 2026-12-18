@@ -12,14 +12,45 @@ interface VerifyResponse {
   user: User;
 }
 
+export interface AuthConfigResponse {
+  publicSignupEnabled: boolean;
+  inviteCodeRequired: boolean;
+}
+
+export interface UsageResponse {
+  usedBytes: number;
+  maxBytes: number;
+  noteCount: number;
+  maxNotes: number;
+  percentUsed: number;
+}
+
 export const authApi = {
+  getConfig: async (): Promise<AuthConfigResponse> => {
+    const res = await client.get<AuthConfigResponse>('/auth/config');
+    return res.data;
+  },
+
+  getUsage: async (): Promise<UsageResponse> => {
+    const res = await client.get<UsageResponse>('/auth/usage');
+    return res.data;
+  },
+
   login: async (email: string, password: string): Promise<AuthResponse> => {
     const res = await client.post<AuthResponse>('/auth/login', { email, password });
     return res.data;
   },
 
-  register: async (email: string, password: string): Promise<AuthResponse> => {
-    const res = await client.post<AuthResponse>('/auth/register', { email, password });
+  register: async (
+    email: string,
+    password: string,
+    inviteCode?: string
+  ): Promise<AuthResponse> => {
+    const res = await client.post<AuthResponse>('/auth/register', {
+      email,
+      password,
+      ...(inviteCode ? { inviteCode } : {}),
+    });
     return res.data;
   },
 

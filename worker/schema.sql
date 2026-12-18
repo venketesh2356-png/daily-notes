@@ -99,3 +99,9 @@ CREATE TABLE IF NOT EXISTS "WorkspaceModule" (
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS "WorkspaceModule_userId_moduleKey_key" ON "WorkspaceModule"("userId", "moduleKey");
+
+CREATE TABLE IF NOT EXISTS "RateLimit" (
+  "key" TEXT NOT NULL PRIMARY KEY,
+  "count" INTEGER NOT NULL,
+  "resetAt" INTEGER NOT NULL
+);
