@@ -1,7 +1,7 @@
 {
-  "name": "Daily Notes — Workspace",
+  "name": "Daily Notes — Daily Work OS",
   "short_name": "Daily Notes",
-  "description": "Fast Markdown notes, checklists, notebooks, calendar, and reminders.",
+  "description": "All-in-One Daily Work OS: Visual notes, 10 MB HTML library, Kanban & habits, canvas studio, vault, and work toolkit.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0f1117",
@@ -9,10 +9,20 @@
   "orientation": "portrait-primary",
   "icons": [
     {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
       "src": "/favicon.svg",
       "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "type": "image/svg+xml"
     }
   ]
 }

@@ -39,38 +39,46 @@
 
       <h2>1. Data We Collect</h2>
       <ul>
-        <li><strong>Account Information:</strong> Your email address and a securely hashed password used solely for authentication.</li>
-        <li><strong>Workspace Content:</strong> Notes, checklists, notebooks, tags, reminders, and optional uploaded image attachments that you create in the app.</li>
+        <li><strong>Account Information:</strong> Your email address and a securely salted password hash used solely for authentication.</li>
+        <li><strong>Workspace Content:</strong> Notes, saved HTML documents, checklists, notebooks, tags, reminders, Kanban tasks, habits, time-blocks, whiteboard sketches, bookmarks, snippets, expenses, and optional image attachments that you store in your workspace.</li>
       </ul>
 
       <h2>2. How We Use Your Data</h2>
       <p>
-        Your data is used strictly to sync and display your notes across your web and mobile devices
-        and to deliver reminders you schedule. We do not sell your data, run third-party advertising
-        trackers, or train AI models on your private notes.
+        Your workspace data is isolated to your account and used strictly to sync across your
+        devices and power in-app reminders. We do not sell your data, run third-party advertising
+        trackers, or train AI models on your private content.
       </p>
 
-      <h2>3. Storage & Security</h2>
+      <h2>3. Storage, Quotas &amp; Security</h2>
       <p>
-        Communications between the app and our servers are encrypted over HTTPS/TLS. Passwords are
-        hashed using bcrypt, and API requests are authenticated with signed tokens. Uploaded files
-        are stored in private/access-controlled cloud object storage.
+        All API traffic is encrypted in transit over HTTPS/TLS. Passwords are hashed using
+        <strong>PBKDF2-SHA256</strong> with unique per-user salts, and sessions are authenticated
+        with signed JWT tokens. Free accounts include up to <strong>50 MB</strong> of cloud storage
+        and <strong>500</strong> saved notes/HTML items, and saved HTML documents render inside an
+        origin-isolated sandboxed viewer.
       </p>
 
-      <h2>4. Data Export & Account Deletion</h2>
+      <h2>4. Data Export &amp; Account Deletion</h2>
       <p>
-        You may export a complete JSON backup of all your notes and notebooks at any time from
+        You may export a complete JSON archive of your notes, notebooks, tags, checklists,
+        reminders, and Daily OS workspace modules at any time from
         <strong>Settings → Data Portability → Download JSON Backup</strong>.
       </p>
       <p>
         You may permanently delete your account and all associated data directly inside the app via
         <strong>Settings → Danger Zone → Delete My Account</strong>. Upon confirmation, your user
-        record, notes, notebooks, tags, checklists, and reminders are permanently removed from our database.
+        record and all stored data are permanently removed from our database.
       </p>
 
       <h2>5. Contact</h2>
       <p>
-        If you have questions about privacy or data deletion, please contact your Daily Notes workspace administrator.
+        If you have questions about privacy, security, or data deletion, please reach out via our
+        GitHub repository or workspace support channel.
+      </p>
+      <p style="margin-top: 24px">
+        <a href="/" style="color: #4f46e5;">← Back to Daily Notes</a> ·
+        <a href="/terms.html" style="color: #4f46e5;">Terms of Service</a>
       </p>
     </main>
   </body>
