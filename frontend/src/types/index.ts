@@ -92,9 +92,18 @@ export type NavView =
   | 'folder'
   | 'tag'
   | 'calendar'
+  | 'insights'
   | 'archived'
   | 'trash';
 
 export type EditorMode = 'edit' | 'split' | 'preview';
 
 export type SortOption = 'updated' | 'created' | 'noteDate' | 'title';
+
+export type EditorFont = 'sans' | 'serif' | 'mono';
+
+export type EditorFontSize = 'sm' | 'base' | 'lg';
+
+export type EditorWidth = 'narrow' | 'wide';
+
+export type ListLayout = 'list' | 'grid';

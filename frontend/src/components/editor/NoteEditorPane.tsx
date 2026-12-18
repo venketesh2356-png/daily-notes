@@ -13,6 +13,14 @@ import {
 import type { NoteTemplate } from '../../utils/templates';
 import MarkdownPreview from './MarkdownPreview';
 import ChecklistPanel from './ChecklistPanel';
+import BacklinksPanel from './BacklinksPanel';
+import SlashCommandMenu from './SlashCommandMenu';
+import {
+  filterSlashCommands,
+  type SlashCommandItem,
+} from './slashCommands';
+import PomodoroWidget from '../workspace/PomodoroWidget';
+import ToggleSwitch from '../ui/ToggleSwitch';
 import {
   ArchiveIcon,
   BellIcon,
@@ -21,6 +29,7 @@ import {
   CheckIcon,
   CheckSquareIcon,
   ChevronLeftIcon,
+  ChevronRightIcon,
   CodeIcon,
   ColumnsIcon,
   CopyIcon,
@@ -30,21 +39,27 @@ import {
   FolderIcon,
   HeadingIcon,
   ImageIcon,
+  InfoIcon,
   ItalicIcon,
+  Link2Icon,
   LinkIcon,
   ListIcon,
   ListOrderedIcon,
+  MaximizeIcon,
+  MinimizeIcon,
   MinusIcon,
   PinIcon,
   PlusIcon,
   QuoteIcon,
   RotateCcwIcon,
+  SaveIcon,
   SmileIcon,
   StarIcon,
   StrikethroughIcon,
   TableIcon,
   TagIcon,
   TrashIcon,
+  TypeIcon,
   UploadIcon,
   XIcon,
 } from '../ui/Icons';
@@ -82,6 +97,7 @@ function getCoverClass(coverColor: string | null): string | null {
 
 interface NoteEditorPaneProps {
   note: Note | null;
+  allNotes: Note[];
   folders: Folder[];
   tags: Tag[];
   onUpdateNote: (id: number, data: UpdateNotePayload) => Promise<void>;
@@ -93,11 +109,13 @@ interface NoteEditorPaneProps {
   onCreateReminder: (noteId: number, remindAt: string, message: string) => Promise<void>;
   onDeleteReminder: (id: number) => Promise<void>;
   onCreateNote: (template?: NoteTemplate) => void;
+  onOpenOrCreateWikiLink: (title: string) => void;
   onBackMobile?: () => void;
 }
 
 export default function NoteEditorPane({
   note,
+  allNotes,
   folders,
   tags,
   onUpdateNote,
@@ -109,9 +127,25 @@ export default function NoteEditorPane({
   onCreateReminder,
   onDeleteReminder,
   onCreateNote,
+  onOpenOrCreateWikiLink,
   onBackMobile,
 }: NoteEditorPaneProps) {
-  const { editorMode, setEditorMode } = useUIStore();
+  const {
+    editorMode,
+    setEditorMode,
+    editorFont,
+    setEditorFont,
+    editorFontSize,
+    setEditorFontSize,
+    editorWidth,
+    setEditorWidth,
+    autoSaveEnabled,
+    toggleAutoSave,
+    spellCheckEnabled,
+    toggleSpellCheck,
+    zenMode,
+    toggleZenMode,
+  } = useUIStore();
 
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
@@ -129,6 +163,13 @@ export default function NoteEditorPane({
   const [imageUrlInput, setImageUrlInput] = useState('');
   const [imageAltInput, setImageAltInput] = useState('');
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [showTypographyPopover, setShowTypographyPopover] = useState(false);
+  const [slashMatch, setSlashMatch] = useState<{
+    start: number;
+    end: number;
+    query: string;
+  } | null>(null);
+  const [slashIndex, setSlashIndex] = useState(0);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -167,6 +208,8 @@ export default function NoteEditorPane({
       setShowTagPopover(false);
       setShowReminderPopover(false);
       setShowImagePopover(false);
+      setShowTypographyPopover(false);
+      setSlashMatch(null);
     }
   }, [note?.id, note?.title, note?.content, note?.checklistItems, flushPendingSave]);
 
@@ -191,6 +234,8 @@ export default function NoteEditorPane({
       };
       setSaveState('dirty');
 
+      if (!autoSaveEnabled) return;
+
       if (saveTimerRef.current !== null) {
         window.clearTimeout(saveTimerRef.current);
       }
@@ -198,7 +243,7 @@ export default function NoteEditorPane({
         void flushPendingSave();
       }, 600);
     },
-    [flushPendingSave]
+    [autoSaveEnabled, flushPendingSave]
   );
 
   const stats = useMemo(() => getWordStats(content), [content]);
@@ -252,9 +297,47 @@ export default function NoteEditorPane({
     scheduleSave(note.id, { title: val.trim() ? val : 'Untitled Note' });
   };
 
-  const handleContentChange = (val: string) => {
+  const handleContentChange = (val: string, cursorPos?: number) => {
     setContent(val);
     scheduleSave(note.id, { content: val });
+
+    if (typeof cursorPos === 'number') {
+      const beforeCursor = val.slice(0, cursorPos);
+      const lineStart = beforeCursor.lastIndexOf('\n') + 1;
+      const linePrefix = beforeCursor.slice(lineStart);
+      const match = /(?:^|\s)\/([a-zA-Z0-9-]*)$/.exec(linePrefix);
+      if (match) {
+        const slashOffset = linePrefix.lastIndexOf('/');
+        setSlashMatch({
+          start: lineStart + slashOffset,
+          end: cursorPos,
+          query: match[1],
+        });
+        setSlashIndex(0);
+      } else {
+        setSlashMatch(null);
+      }
+    } else {
+      setSlashMatch(null);
+    }
+  };
+
+  const applySlashCommand = (item: SlashCommandItem) => {
+    if (!slashMatch) return;
+    const next =
+      content.slice(0, slashMatch.start) +
+      item.snippet +
+      content.slice(slashMatch.end);
+    const nextCursor = slashMatch.start + item.snippet.length;
+    setSlashMatch(null);
+    handleContentChange(next);
+    window.requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(nextCursor, nextCursor);
+      }
+    });
   };
 
   const handleChecklistChange = (items: ChecklistItem[]) => {
@@ -332,6 +415,38 @@ export default function NoteEditorPane({
   const handleEditorKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (isReadOnly) return;
     const isMod = e.metaKey || e.ctrlKey;
+
+    if (isMod && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      void flushPendingSave();
+      return;
+    }
+
+    if (slashMatch) {
+      const filtered = filterSlashCommands(slashMatch.query);
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setSlashMatch(null);
+        return;
+      }
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setSlashIndex((prev) => (filtered.length ? (prev + 1) % filtered.length : 0));
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setSlashIndex((prev) =>
+          filtered.length ? (prev - 1 + filtered.length) % filtered.length : 0
+        );
+        return;
+      }
+      if (e.key === 'Enter' && filtered[slashIndex]) {
+        e.preventDefault();
+        applySlashCommand(filtered[slashIndex]);
+        return;
+      }
+    }
 
     if (isMod && e.key.toLowerCase() === 'b') {
       e.preventDefault();
@@ -451,19 +566,159 @@ export default function NoteEditorPane({
               saveState === 'saving'
                 ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400'
                 : saveState === 'dirty'
-                ? 'bg-zinc-100 dark:bg-zinc-800 text-zinc-500'
+                ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400'
                 : 'bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-600 dark:text-emerald-400'
             }`}
           >
             {saveState === 'saving'
               ? 'Saving...'
               : saveState === 'dirty'
-              ? 'Editing'
+              ? autoSaveEnabled
+                ? 'Editing'
+                : 'Unsaved'
               : 'Saved'}
           </span>
+          {!autoSaveEnabled && saveState === 'dirty' && !isReadOnly && (
+            <button
+              type="button"
+              onClick={() => void flushPendingSave()}
+              title="Save now (⌘S)"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-medium"
+            >
+              <SaveIcon size={11} />
+              <span>Save</span>
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
+          <PomodoroWidget />
+
+          {/* Typography & Comfort Toggles */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setShowTypographyPopover((v) => !v)}
+              title="Typography & editor toggles"
+              className="p-1.5 rounded-md text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+            >
+              <TypeIcon size={15} />
+            </button>
+
+            {showTypographyPopover && (
+              <div className="absolute right-0 top-full mt-2 w-64 z-40 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#161922] shadow-xl p-3.5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                    Editor Appearance
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowTypographyPopover(false)}
+                    className="text-zinc-400 hover:text-zinc-600"
+                  >
+                    <XIcon size={13} />
+                  </button>
+                </div>
+
+                <div>
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">
+                    Font Style
+                  </div>
+                  <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-zinc-100 dark:bg-[#0f1117]">
+                    {(
+                      [
+                        { id: 'sans', label: 'Sans' },
+                        { id: 'serif', label: 'Serif' },
+                        { id: 'mono', label: 'Mono' },
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setEditorFont(f.id)}
+                        className={`py-1 rounded-md text-[11px] font-medium ${
+                          editorFont === f.id
+                            ? 'bg-white dark:bg-[#232736] text-zinc-900 dark:text-zinc-100 shadow-xs'
+                            : 'text-zinc-500 dark:text-zinc-400'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">
+                    Text Size
+                  </div>
+                  <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-zinc-100 dark:bg-[#0f1117]">
+                    {(
+                      [
+                        { id: 'sm', label: 'Compact' },
+                        { id: 'base', label: 'Default' },
+                        { id: 'lg', label: 'Large' },
+                      ] as const
+                    ).map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => setEditorFontSize(s.id)}
+                        className={`py-1 rounded-md text-[11px] font-medium ${
+                          editorFontSize === s.id
+                            ? 'bg-white dark:bg-[#232736] text-zinc-900 dark:text-zinc-100 shadow-xs'
+                            : 'text-zinc-500 dark:text-zinc-400'
+                        }`}
+                      >
+                        {s.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="pt-2 border-t border-zinc-200/80 dark:border-zinc-800 space-y-1">
+                  <ToggleSwitch
+                    checked={editorWidth === 'wide'}
+                    onChange={() =>
+                      setEditorWidth(editorWidth === 'wide' ? 'narrow' : 'wide')
+                    }
+                    label="Full Page Width"
+                  />
+                  <ToggleSwitch
+                    checked={autoSaveEnabled}
+                    onChange={toggleAutoSave}
+                    label="Auto-Save"
+                    hint={autoSaveEnabled ? 'Saves automatically' : 'Manual save (⌘S)'}
+                  />
+                  <ToggleSwitch
+                    checked={spellCheckEnabled}
+                    onChange={toggleSpellCheck}
+                    label="Spellcheck"
+                  />
+                  <ToggleSwitch
+                    checked={zenMode}
+                    onChange={toggleZenMode}
+                    label="Focus / Zen Mode"
+                    hint="Shortcut: ⌘⇧F"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={toggleZenMode}
+            title={zenMode ? 'Exit Focus Mode (⌘⇧F)' : 'Focus / Zen Mode (⌘⇧F)'}
+            className={`hidden md:inline-flex p-1.5 rounded-md transition-colors ${
+              zenMode
+                ? 'text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40'
+                : 'text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+            }`}
+          >
+            {zenMode ? <MinimizeIcon size={15} /> : <MaximizeIcon size={15} />}
+          </button>
+
           {/* View Mode Segmented Control */}
           <div className="hidden sm:flex items-center p-0.5 rounded-lg bg-zinc-100 dark:bg-[#161922] border border-zinc-200/70 dark:border-zinc-800 mr-1">
             {(
@@ -1006,6 +1261,34 @@ export default function NoteEditorPane({
             >
               <MinusIcon size={14} />
             </button>
+            <button
+              type="button"
+              onClick={() =>
+                insertBlock(':::toggle Toggle Title\nInside details...\n:::\n')
+              }
+              title="Collapsible toggle block"
+              className="p-1.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100"
+            >
+              <ChevronRightIcon size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                insertBlock('> [!info] Key Note\n> Add highlighted context here.\n')
+              }
+              title="Callout banner"
+              className="p-1.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100"
+            >
+              <InfoIcon size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() => wrapSelection('[[', ']]', 'Note Title')}
+              title="Wiki-link [[Note]]"
+              className="p-1.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100"
+            >
+              <Link2Icon size={14} />
+            </button>
             <div className="relative">
               <button
                 type="button"
@@ -1109,24 +1392,52 @@ export default function NoteEditorPane({
       </div>
 
       {/* Editor & Preview Split Area */}
-      <div className="flex-1 min-h-0 flex overflow-hidden">
+      <div className="flex-1 min-h-0 flex overflow-hidden relative">
         {(editorMode === 'edit' || editorMode === 'split') && (
           <div
             className={`${
               editorMode === 'split'
                 ? 'w-1/2 border-r border-zinc-200/70 dark:border-zinc-800/70'
                 : 'w-full'
-            } h-full flex flex-col`}
+            } h-full flex flex-col relative`}
           >
             <textarea
               ref={textareaRef}
               value={content}
               disabled={isReadOnly}
-              onChange={(e) => handleContentChange(e.target.value)}
+              spellCheck={spellCheckEnabled}
+              onChange={(e) =>
+                handleContentChange(e.target.value, e.target.selectionStart)
+              }
               onKeyDown={handleEditorKeyDown}
-              placeholder="Write in Markdown... Use # for headings, - [ ] for tasks, ``` for code blocks."
-              className="flex-1 w-full resize-none bg-transparent px-6 py-4 text-sm font-mono leading-relaxed text-zinc-800 dark:text-zinc-200 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none"
+              placeholder="Write in Markdown... Type / for slash commands, [[Note]] for wiki-links, :::toggle for collapsible blocks."
+              className={`flex-1 resize-none bg-transparent px-6 py-4 leading-relaxed text-zinc-800 dark:text-zinc-200 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none ${
+                editorWidth === 'narrow' ? 'max-w-3xl mx-auto w-full' : 'w-full'
+              } ${
+                editorFont === 'serif'
+                  ? 'font-serif'
+                  : editorFont === 'mono'
+                  ? 'font-mono'
+                  : 'font-sans'
+              } ${
+                editorFontSize === 'sm'
+                  ? 'text-xs'
+                  : editorFontSize === 'lg'
+                  ? 'text-base'
+                  : 'text-sm'
+              }`}
             />
+
+            {slashMatch && !isReadOnly && (
+              <div className="absolute left-6 bottom-4 z-40">
+                <SlashCommandMenu
+                  query={slashMatch.query}
+                  activeIndex={slashIndex}
+                  onSelect={applySlashCommand}
+                  onHover={setSlashIndex}
+                />
+              </div>
+            )}
           </div>
         )}
 
@@ -1136,10 +1447,23 @@ export default function NoteEditorPane({
               editorMode === 'split' ? 'w-1/2 hidden lg:block' : 'w-full'
             } h-full overflow-y-auto px-6 py-4 bg-zinc-50/30 dark:bg-[#0d0f15]`}
           >
-            <MarkdownPreview
-              content={content}
-              onToggleTask={isReadOnly ? undefined : handleToggleMarkdownTask}
-            />
+            <div
+              className={`${
+                editorWidth === 'narrow' ? 'max-w-3xl mx-auto' : ''
+              } ${
+                editorFont === 'serif'
+                  ? 'font-serif'
+                  : editorFont === 'mono'
+                  ? 'font-mono'
+                  : 'font-sans'
+              }`}
+            >
+              <MarkdownPreview
+                content={content}
+                onToggleTask={isReadOnly ? undefined : handleToggleMarkdownTask}
+                onOpenWikiLink={onOpenOrCreateWikiLink}
+              />
+            </div>
           </div>
         )}
       </div>
@@ -1149,6 +1473,14 @@ export default function NoteEditorPane({
         items={checklistItems}
         disabled={isReadOnly}
         onChange={handleChecklistChange}
+      />
+
+      {/* Backlinks & Outgoing Wiki-Links */}
+      <BacklinksPanel
+        currentNote={note}
+        content={content}
+        allNotes={allNotes}
+        onOpenOrCreateWikiLink={onOpenOrCreateWikiLink}
       />
 
       {/* Footer Status Bar */}

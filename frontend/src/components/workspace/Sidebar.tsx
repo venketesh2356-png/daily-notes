@@ -5,6 +5,7 @@ import { getNoteTemplates } from '../../utils/templates';
 import type { NoteTemplate } from '../../utils/templates';
 import {
   ArchiveIcon,
+  BarChartIcon,
   CalendarIcon,
   ChevronDownIcon,
   FileTextIcon,
@@ -258,6 +259,7 @@ export default function Sidebar({
           {renderPrimaryNav('all', 'All Notes', <FileTextIcon size={14} />, stats?.all)}
           {renderPrimaryNav('favorites', 'Favorites', <StarIcon size={14} />, stats?.favorites)}
           {renderPrimaryNav('calendar', 'Calendar', <CalendarIcon size={14} />)}
+          {renderPrimaryNav('insights', 'Insights', <BarChartIcon size={14} />)}
         </div>
 
         {/* Notebooks / Folders */}

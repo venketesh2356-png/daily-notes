@@ -1,10 +1,20 @@
 import { Fragment, useState } from 'react';
 import type { ReactNode } from 'react';
-import { CheckIcon, CopyIcon } from '../ui/Icons';
+import {
+  AlertTriangleIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  CopyIcon,
+  InfoIcon,
+  LightbulbIcon,
+  Link2Icon,
+} from '../ui/Icons';
 
 interface MarkdownPreviewProps {
   content: string;
   onToggleTask?: (lineIndex: number) => void;
+  onOpenWikiLink?: (title: string) => void;
   className?: string;
 }
 
@@ -18,10 +28,14 @@ function isSafeUrl(url: string): boolean {
   );
 }
 
-function renderInline(text: string, keyPrefix: string): ReactNode[] {
+function renderInline(
+  text: string,
+  keyPrefix: string,
+  onOpenWikiLink?: (title: string) => void
+): ReactNode[] {
   const nodes: ReactNode[] = [];
   const tokenRegex =
-    /(`[^`\n]+`|!\[[^\]]*\]\([^)]+\)|\[[^\]]+\]\([^)]+\)|\*\*[^*\n]+\*\*|__[^_\n]+__|~~[^~\n]+~~|\*[^*\n]+\*|_[^_\n]+_)/g;
+    /(`[^`\n]+`|\[\[[^\]\n]+\]\]|!\[[^\]]*\]\([^)]+\)|\[[^\]]+\]\([^)]+\)|\*\*[^*\n]+\*\*|__[^_\n]+__|~~[^~\n]+~~|\*[^*\n]+\*|_[^_\n]+_)/g;
 
   let lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -40,6 +54,19 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
         <code key={key} className="inline-code">
           {token.slice(1, -1)}
         </code>
+      );
+    } else if (token.startsWith('[[') && token.endsWith(']]')) {
+      const target = token.slice(2, -2).trim();
+      nodes.push(
+        <button
+          key={key}
+          type="button"
+          onClick={() => onOpenWikiLink?.(target)}
+          className="inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-[0.9em] font-medium transition-colors align-baseline"
+        >
+          <Link2Icon size={11} />
+          <span>{target}</span>
+        </button>
       );
     } else if (token.startsWith('![')) {
       const imgMatch = /^!\[([^\]]*)\]\(([^)]+)\)$/.exec(token);
@@ -65,7 +92,7 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
             target="_blank"
             rel="noopener noreferrer"
           >
-            {renderInline(linkMatch[1], `${key}-lbl`)}
+            {renderInline(linkMatch[1], `${key}-lbl`, onOpenWikiLink)}
           </a>
         );
       } else {
@@ -77,13 +104,13 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
     ) {
       nodes.push(
         <strong key={key} className="font-semibold text-zinc-900 dark:text-zinc-50">
-          {renderInline(token.slice(2, -2), `${key}-b`)}
+          {renderInline(token.slice(2, -2), `${key}-b`, onOpenWikiLink)}
         </strong>
       );
     } else if (token.startsWith('~~') && token.endsWith('~~')) {
       nodes.push(
         <del key={key} className="line-through text-zinc-400 dark:text-zinc-500">
-          {renderInline(token.slice(2, -2), `${key}-s`)}
+          {renderInline(token.slice(2, -2), `${key}-s`, onOpenWikiLink)}
         </del>
       );
     } else if (
@@ -92,7 +119,7 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
     ) {
       nodes.push(
         <em key={key} className="italic">
-          {renderInline(token.slice(1, -1), `${key}-i`)}
+          {renderInline(token.slice(1, -1), `${key}-i`, onOpenWikiLink)}
         </em>
       );
     } else {
@@ -142,6 +169,120 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
   );
 }
 
+function ToggleBlock({
+  title,
+  body,
+  onToggleTask,
+  onOpenWikiLink,
+}: {
+  title: string;
+  body: string;
+  onToggleTask?: (subLineIndex: number) => void;
+  onOpenWikiLink?: (title: string) => void;
+}) {
+  const [open, setOpen] = useState(true);
+
+  return (
+    <div className="my-3 rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#141720] overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="w-full flex items-center gap-2 px-3.5 py-2 text-left text-xs font-semibold text-zinc-800 dark:text-zinc-100 hover:bg-zinc-100/80 dark:hover:bg-zinc-800/60 transition-colors"
+      >
+        {open ? (
+          <ChevronDownIcon size={14} className="text-zinc-500 shrink-0" />
+        ) : (
+          <ChevronRightIcon size={14} className="text-zinc-500 shrink-0" />
+        )}
+        <span>{title || 'Toggle details'}</span>
+      </button>
+      {open && (
+        <div className="px-4 py-2.5 border-t border-zinc-200/70 dark:border-zinc-800/70 bg-white/70 dark:bg-[#0f1117]/60">
+          {body.trim() ? (
+            <MarkdownPreview
+              content={body}
+              onToggleTask={onToggleTask}
+              onOpenWikiLink={onOpenWikiLink}
+            />
+          ) : (
+            <p className="text-xs text-zinc-400 italic m-0">Empty toggle block</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+type CalloutKind = 'info' | 'note' | 'tip' | 'warning' | 'important';
+
+function CalloutBlock({
+  kind,
+  title,
+  lines,
+  blockKey,
+  onOpenWikiLink,
+}: {
+  kind: CalloutKind;
+  title: string;
+  lines: string[];
+  blockKey: string;
+  onOpenWikiLink?: (title: string) => void;
+}) {
+  const styles: Record<
+    CalloutKind,
+    { wrap: string; title: string; icon: ReactNode; defaultTitle: string }
+  > = {
+    info: {
+      wrap: 'border-sky-200/90 dark:border-sky-900/60 bg-sky-50/70 dark:bg-sky-950/25',
+      title: 'text-sky-800 dark:text-sky-300',
+      icon: <InfoIcon size={14} />,
+      defaultTitle: 'Info',
+    },
+    note: {
+      wrap: 'border-indigo-200/90 dark:border-indigo-900/60 bg-indigo-50/70 dark:bg-indigo-950/25',
+      title: 'text-indigo-800 dark:text-indigo-300',
+      icon: <InfoIcon size={14} />,
+      defaultTitle: 'Note',
+    },
+    tip: {
+      wrap: 'border-emerald-200/90 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/25',
+      title: 'text-emerald-800 dark:text-emerald-300',
+      icon: <LightbulbIcon size={14} />,
+      defaultTitle: 'Tip',
+    },
+    warning: {
+      wrap: 'border-amber-200/90 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/25',
+      title: 'text-amber-800 dark:text-amber-300',
+      icon: <AlertTriangleIcon size={14} />,
+      defaultTitle: 'Warning',
+    },
+    important: {
+      wrap: 'border-rose-200/90 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/25',
+      title: 'text-rose-800 dark:text-rose-300',
+      icon: <AlertTriangleIcon size={14} />,
+      defaultTitle: 'Important',
+    },
+  };
+
+  const cfg = styles[kind];
+
+  return (
+    <div className={`my-3 rounded-xl border px-3.5 py-2.5 ${cfg.wrap}`}>
+      <div className={`flex items-center gap-1.5 text-xs font-semibold mb-1 ${cfg.title}`}>
+        {cfg.icon}
+        <span>{title || cfg.defaultTitle}</span>
+      </div>
+      {lines.length > 0 && (
+        <div className="text-xs text-zinc-700 dark:text-zinc-300 leading-relaxed space-y-1">
+          {lines.map((line, idx) => (
+            <div key={idx}>{renderInline(line, `${blockKey}-${idx}`, onOpenWikiLink)}</div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function parseTableRow(line: string): string[] {
   return line
     .trim()
@@ -161,12 +302,13 @@ function isTableSeparator(line: string): boolean {
 export default function MarkdownPreview({
   content,
   onToggleTask,
+  onOpenWikiLink,
   className = '',
 }: MarkdownPreviewProps) {
   if (!content.trim()) {
     return (
       <div className={`text-sm text-zinc-400 dark:text-zinc-500 italic ${className}`}>
-        Nothing written yet. Switch to Write or Split mode to start drafting in Markdown...
+        Nothing written yet. Type <code className="inline-code">/</code> in Write mode to insert headings, toggles, callouts, or tables...
       </div>
     );
   }
@@ -178,6 +320,34 @@ export default function MarkdownPreview({
   while (i < lines.length) {
     const line = lines[i];
 
+    // Collapsible :::toggle Title ... :::
+    const toggleMatch = /^:::toggle(?:\s+(.*))?$/.exec(line.trim());
+    if (toggleMatch) {
+      const toggleTitle = (toggleMatch[1] || 'Toggle details').trim();
+      const bodyStart = i + 1;
+      const bodyLines: string[] = [];
+      i++;
+      while (i < lines.length && lines[i].trim() !== ':::') {
+        bodyLines.push(lines[i]);
+        i++;
+      }
+      if (i < lines.length && lines[i].trim() === ':::') {
+        i++;
+      }
+      blocks.push(
+        <ToggleBlock
+          key={`toggle-${bodyStart}`}
+          title={toggleTitle}
+          body={bodyLines.join('\n')}
+          onToggleTask={
+            onToggleTask ? (subIdx) => onToggleTask(bodyStart + subIdx) : undefined
+          }
+          onOpenWikiLink={onOpenWikiLink}
+        />
+      );
+      continue;
+    }
+
     // Fenced code block
     const fenceMatch = /^```(\w*)/.exec(line.trim());
     if (fenceMatch) {
@@ -188,7 +358,7 @@ export default function MarkdownPreview({
         codeLines.push(lines[i]);
         i++;
       }
-      i++; // consume closing ```
+      i++;
       blocks.push(
         <CodeBlock key={`code-${i}`} language={lang} code={codeLines.join('\n')} />
       );
@@ -214,10 +384,10 @@ export default function MarkdownPreview({
       const level = headingMatch[1].length;
       const text = headingMatch[2];
       const key = `h-${i}`;
-      if (level === 1) blocks.push(<h1 key={key}>{renderInline(text, key)}</h1>);
-      else if (level === 2) blocks.push(<h2 key={key}>{renderInline(text, key)}</h2>);
-      else if (level === 3) blocks.push(<h3 key={key}>{renderInline(text, key)}</h3>);
-      else blocks.push(<h4 key={key}>{renderInline(text, key)}</h4>);
+      if (level === 1) blocks.push(<h1 key={key}>{renderInline(text, key, onOpenWikiLink)}</h1>);
+      else if (level === 2) blocks.push(<h2 key={key}>{renderInline(text, key, onOpenWikiLink)}</h2>);
+      else if (level === 3) blocks.push(<h3 key={key}>{renderInline(text, key, onOpenWikiLink)}</h3>);
+      else blocks.push(<h4 key={key}>{renderInline(text, key, onOpenWikiLink)}</h4>);
       i++;
       continue;
     }
@@ -241,7 +411,7 @@ export default function MarkdownPreview({
             <thead>
               <tr>
                 {headers.map((h, hIdx) => (
-                  <th key={hIdx}>{renderInline(h, `th-${i}-${hIdx}`)}</th>
+                  <th key={hIdx}>{renderInline(h, `th-${i}-${hIdx}`, onOpenWikiLink)}</th>
                 ))}
               </tr>
             </thead>
@@ -250,7 +420,7 @@ export default function MarkdownPreview({
                 <tr key={rIdx}>
                   {headers.map((_, cIdx) => (
                     <td key={cIdx}>
-                      {renderInline(row[cIdx] ?? '', `td-${i}-${rIdx}-${cIdx}`)}
+                      {renderInline(row[cIdx] ?? '', `td-${i}-${rIdx}-${cIdx}`, onOpenWikiLink)}
                     </td>
                   ))}
                 </tr>
@@ -262,23 +432,44 @@ export default function MarkdownPreview({
       continue;
     }
 
-    // Blockquote
+    // Blockquote or Callout (> [!info] / > [!tip] / > [!warning] / > [!note] / > [!important])
     if (line.trimStart().startsWith('>')) {
+      const quoteStart = i;
       const quoteLines: string[] = [];
       while (i < lines.length && lines[i].trimStart().startsWith('>')) {
         quoteLines.push(lines[i].replace(/^\s*>\s?/, ''));
         i++;
       }
-      blocks.push(
-        <blockquote key={`bq-${i}`}>
-          {quoteLines.map((ql, idx) => (
-            <Fragment key={idx}>
-              {idx > 0 && <br />}
-              {renderInline(ql, `bq-${i}-${idx}`)}
-            </Fragment>
-          ))}
-        </blockquote>
+
+      const calloutMatch = /^\[!(info|note|tip|warning|important)\]\s*(.*)$/i.exec(
+        quoteLines[0]?.trim() || ''
       );
+
+      if (calloutMatch) {
+        const kind = calloutMatch[1].toLowerCase() as CalloutKind;
+        const customTitle = calloutMatch[2].trim();
+        blocks.push(
+          <CalloutBlock
+            key={`callout-${quoteStart}`}
+            kind={kind}
+            title={customTitle}
+            lines={quoteLines.slice(1)}
+            blockKey={`callout-${quoteStart}`}
+            onOpenWikiLink={onOpenWikiLink}
+          />
+        );
+      } else {
+        blocks.push(
+          <blockquote key={`bq-${quoteStart}`}>
+            {quoteLines.map((ql, idx) => (
+              <Fragment key={idx}>
+                {idx > 0 && <br />}
+                {renderInline(ql, `bq-${quoteStart}-${idx}`, onOpenWikiLink)}
+              </Fragment>
+            ))}
+          </blockquote>
+        );
+      }
       continue;
     }
 
@@ -328,13 +519,13 @@ export default function MarkdownPreview({
                         : 'text-zinc-800 dark:text-zinc-200'
                     }
                   >
-                    {renderInline(item.text, `task-${item.lineIndex}`)}
+                    {renderInline(item.text, `task-${item.lineIndex}`, onOpenWikiLink)}
                   </span>
                 </li>
               ) : (
                 <li key={item.lineIndex} className="flex items-start gap-2 pl-1">
                   <span className="text-zinc-400">•</span>
-                  <span>{renderInline(item.text, `li-${item.lineIndex}`)}</span>
+                  <span>{renderInline(item.text, `li-${item.lineIndex}`, onOpenWikiLink)}</span>
                 </li>
               )
             )}
@@ -345,7 +536,7 @@ export default function MarkdownPreview({
           <ul key={`ul-${listStart}`}>
             {items.map((item) => (
               <li key={item.lineIndex}>
-                {renderInline(item.text, `li-${item.lineIndex}`)}
+                {renderInline(item.text, `li-${item.lineIndex}`, onOpenWikiLink)}
               </li>
             ))}
           </ul>
@@ -369,7 +560,7 @@ export default function MarkdownPreview({
         <ol key={`ol-${listStart}`}>
           {items.map((item) => (
             <li key={item.lineIndex}>
-              {renderInline(item.text, `oli-${item.lineIndex}`)}
+              {renderInline(item.text, `oli-${item.lineIndex}`, onOpenWikiLink)}
             </li>
           ))}
         </ol>
@@ -377,12 +568,13 @@ export default function MarkdownPreview({
       continue;
     }
 
-    // Paragraph (coalesce contiguous non-block lines)
+    // Paragraph
     const paraStart = i;
     const paraLines: string[] = [];
     while (
       i < lines.length &&
       lines[i].trim() !== '' &&
+      !/^:::toggle/.test(lines[i].trim()) &&
       !/^```/.test(lines[i].trim()) &&
       !/^#{1,4}\s+/.test(lines[i]) &&
       !/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(lines[i]) &&
@@ -401,7 +593,7 @@ export default function MarkdownPreview({
           {paraLines.map((pl, idx) => (
             <Fragment key={idx}>
               {idx > 0 && <br />}
-              {renderInline(pl, `p-${paraStart}-${idx}`)}
+              {renderInline(pl, `p-${paraStart}-${idx}`, onOpenWikiLink)}
             </Fragment>
           ))}
         </p>

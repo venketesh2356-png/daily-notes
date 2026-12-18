@@ -5,10 +5,14 @@ import { getNoteTemplates } from '../../utils/templates';
 import type { NoteTemplate } from '../../utils/templates';
 import {
   ArchiveIcon,
+  BarChartIcon,
   CalendarIcon,
   FileTextIcon,
+  GridIcon,
+  MaximizeIcon,
   MoonIcon,
   PlusIcon,
+  SaveIcon,
   SearchIcon,
   SparklesIcon,
   StarIcon,
@@ -41,7 +45,17 @@ function CommandPaletteDialog({
   onOpenNote,
   onClose,
 }: CommandPaletteProps & { onClose: () => void }) {
-  const { setView, theme, toggleTheme } = useUIStore();
+  const {
+    setView,
+    theme,
+    toggleTheme,
+    zenMode,
+    toggleZenMode,
+    autoSaveEnabled,
+    toggleAutoSave,
+    listLayout,
+    toggleListLayout,
+  } = useUIStore();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
 
@@ -75,6 +89,30 @@ function CommandPaletteDialog({
         onSelect: () => toggleTheme(),
       },
       {
+        id: 'act-toggle-zen',
+        section: 'Actions',
+        label: zenMode ? 'Exit Focus / Zen Mode' : 'Enter Focus / Zen Mode',
+        hint: '⌘⇧F',
+        icon: <MaximizeIcon size={14} />,
+        onSelect: () => toggleZenMode(),
+      },
+      {
+        id: 'act-toggle-autosave',
+        section: 'Actions',
+        label: autoSaveEnabled ? 'Disable Auto-Save' : 'Enable Auto-Save',
+        hint: 'Editor',
+        icon: <SaveIcon size={14} />,
+        onSelect: () => toggleAutoSave(),
+      },
+      {
+        id: 'act-toggle-layout',
+        section: 'Actions',
+        label: `Switch Note List to ${listLayout === 'list' ? 'Grid' : 'List'} View`,
+        hint: 'Layout',
+        icon: <GridIcon size={14} />,
+        onSelect: () => toggleListLayout(),
+      },
+      {
         id: 'nav-today',
         section: 'Navigate',
         label: 'Go to Today',
@@ -101,6 +139,13 @@ function CommandPaletteDialog({
         label: 'Go to Calendar',
         icon: <CalendarIcon size={14} />,
         onSelect: () => setView('calendar'),
+      },
+      {
+        id: 'nav-insights',
+        section: 'Navigate',
+        label: 'Go to Insights & Streak',
+        icon: <BarChartIcon size={14} />,
+        onSelect: () => setView('insights'),
       },
       {
         id: 'nav-archive',
@@ -161,7 +206,23 @@ function CommandPaletteDialog({
           (item.hint && item.hint.toLowerCase().includes(q))
       )
       .slice(0, 24);
-  }, [notes, folders, tags, query, theme, onCreateNote, onOpenNote, setView, toggleTheme]);
+  }, [
+    notes,
+    folders,
+    tags,
+    query,
+    theme,
+    zenMode,
+    autoSaveEnabled,
+    listLayout,
+    onCreateNote,
+    onOpenNote,
+    setView,
+    toggleTheme,
+    toggleZenMode,
+    toggleAutoSave,
+    toggleListLayout,
+  ]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') {

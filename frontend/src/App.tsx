@@ -9,11 +9,13 @@ import { remindersApi } from './api/reminders';
 import { tagsApi } from './api/tags';
 import CalendarView from './components/workspace/CalendarView';
 import CommandPalette from './components/workspace/CommandPalette';
+import InsightsView from './components/workspace/InsightsView';
 import MobileBottomNav from './components/workspace/MobileBottomNav';
 import NoteEditorPane from './components/editor/NoteEditorPane';
 import NoteListPane from './components/workspace/NoteListPane';
 import SettingsModal from './components/workspace/SettingsModal';
 import Sidebar from './components/workspace/Sidebar';
+import { MinimizeIcon } from './components/ui/Icons';
 import { useReminderPoller } from './hooks/useReminderPoller';
 import Login from './pages/Login';
 import { useUIStore } from './store/uiStore';
@@ -43,6 +45,9 @@ export default function App() {
     toggleSidebar,
     setCommandPaletteOpen,
     commandPaletteOpen,
+    zenMode,
+    toggleZenMode,
+    setZenMode,
   } = useUIStore();
 
   // Verify stored token on mount and listen for 401 unauthorized events
@@ -84,7 +89,7 @@ export default function App() {
     };
   }, [authToken, user, queryClient]);
 
-  // Global keyboard shortcuts: Cmd/Ctrl+K (Command Palette) & Cmd/Ctrl+\ (Sidebar)
+  // Global keyboard shortcuts: Cmd/Ctrl+K (Command Palette), Cmd/Ctrl+\ (Sidebar), Cmd/Ctrl+Shift+F (Zen Mode)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const isMod = e.metaKey || e.ctrlKey;
@@ -94,11 +99,14 @@ export default function App() {
       } else if (isMod && e.key === '\\') {
         e.preventDefault();
         toggleSidebar();
+      } else if (isMod && e.shiftKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        toggleZenMode();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [commandPaletteOpen, setCommandPaletteOpen, toggleSidebar]);
+  }, [commandPaletteOpen, setCommandPaletteOpen, toggleSidebar, toggleZenMode]);
 
   const isAuthenticated = Boolean(authToken && user);
 
@@ -133,7 +141,10 @@ export default function App() {
   const { data: notes = [], isLoading: notesLoading } = useQuery({
     queryKey: ['notes', notesQueryParams],
     queryFn: () => notesApi.getNotes(notesQueryParams),
-    enabled: isAuthenticated && activeView !== 'calendar',
+    enabled:
+      isAuthenticated &&
+      activeView !== 'calendar' &&
+      activeView !== 'insights',
   });
 
   // Also fetch recent active notes for Command Palette quick search
@@ -365,11 +376,45 @@ export default function App() {
     }
   };
 
+  const handleOpenOrCreateWikiLink = async (rawTitle: string) => {
+    const targetTitle = rawTitle.trim();
+    if (!targetTitle) return;
+    const targetLower = targetTitle.toLowerCase();
+    const existing =
+      allActiveNotes.find((n) => n.title.trim().toLowerCase() === targetLower) ??
+      notes.find((n) => n.title.trim().toLowerCase() === targetLower);
+
+    if (existing) {
+      if (activeView === 'calendar' || activeView === 'insights') {
+        setView('all');
+      }
+      setSelectedNoteId(existing.id);
+      return;
+    }
+
+    try {
+      const created = await notesApi.createNote({
+        title: targetTitle,
+        content: `# ${targetTitle}\n\n`,
+        noteDate: new Date().toISOString(),
+      });
+      if (activeView === 'calendar' || activeView === 'insights') {
+        setView('all');
+      }
+      setSelectedNoteId(created.id);
+      await invalidateWorkspace();
+      toast.success(`Created linked note "${targetTitle}"`);
+    } catch {
+      toast.error('Failed to open linked note');
+    }
+  };
+
   const handleLogout = () => {
     localStorage.removeItem('authToken');
     setAuthToken(null);
     setUser(null);
     setSelectedNoteId(null);
+    setZenMode(false);
     queryClient.clear();
   };
 
@@ -393,29 +438,34 @@ export default function App() {
   }
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex bg-white dark:bg-[#0f1117] text-zinc-900 dark:text-zinc-100">
-      <Sidebar
-        user={user}
-        stats={stats}
-        folders={folders}
-        tags={tags}
-        onCreateNote={(tpl) => void handleCreateNote(tpl)}
-        onCreateFolder={handleCreateFolder}
-        onDeleteFolder={handleDeleteFolder}
-        onCreateTag={async (name, color) => {
-          await handleCreateTag(name, color);
-        }}
-        onDeleteTag={handleDeleteTag}
-        onOpenSettings={() => setSettingsOpen(true)}
-        onLogout={handleLogout}
-      />
+    <div className="h-screen w-screen overflow-hidden flex bg-white dark:bg-[#0f1117] text-zinc-900 dark:text-zinc-100 relative">
+      {!zenMode && (
+        <Sidebar
+          user={user}
+          stats={stats}
+          folders={folders}
+          tags={tags}
+          onCreateNote={(tpl) => void handleCreateNote(tpl)}
+          onCreateFolder={handleCreateFolder}
+          onDeleteFolder={handleDeleteFolder}
+          onCreateTag={async (name, color) => {
+            await handleCreateTag(name, color);
+          }}
+          onDeleteTag={handleDeleteTag}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onLogout={handleLogout}
+        />
+      )}
 
       <div
         className={`flex-1 min-w-0 h-full flex overflow-hidden ${
-          !selectedNoteId || activeView === 'calendar' ? 'pb-14 md:pb-0' : ''
+          !zenMode &&
+          (!selectedNoteId || activeView === 'calendar' || activeView === 'insights')
+            ? 'pb-14 md:pb-0'
+            : ''
         }`}
       >
-      {activeView === 'calendar' ? (
+      {activeView === 'calendar' && !zenMode ? (
         <CalendarView
           onOpenNote={(note) => {
             setView('all');
@@ -423,43 +473,55 @@ export default function App() {
           }}
           onCreateNoteForDate={(dateIso) => void handleCreateNote(undefined, dateIso)}
         />
+      ) : activeView === 'insights' && !zenMode ? (
+        <InsightsView
+          folders={folders}
+          tags={tags}
+          onOpenNote={(note) => {
+            setView('all');
+            setSelectedNoteId(note.id);
+          }}
+        />
       ) : (
         <div className="flex-1 min-w-0 h-full flex overflow-hidden">
-          <div
-            className={`${
-              selectedNoteId ? 'hidden md:flex' : 'flex'
-            } w-full md:w-auto h-full shrink-0`}
-          >
-            <NoteListPane
-              notes={notes}
-              folders={folders}
-              tags={tags}
-              loading={notesLoading}
-              onSelectNote={(id) => setSelectedNoteId(id)}
-              onCreateNote={() => void handleCreateNote()}
-              onTogglePin={(note) =>
-                void handleUpdateNote(note.id, { isPinned: !note.isPinned })
-              }
-              onToggleFavorite={(note) =>
-                void handleUpdateNote(note.id, { isFavorite: !note.isFavorite })
-              }
-              onToggleArchive={(note) =>
-                void handleUpdateNote(note.id, { isArchived: !note.isArchived })
-              }
-              onTrashNote={(note) => void handleTrashNote(note)}
-              onRestoreNote={(note) => void handleRestoreNote(note)}
-              onDeletePermanently={(note) => void handleDeletePermanently(note)}
-              onEmptyTrash={() => void handleEmptyTrash()}
-            />
-          </div>
+          {!zenMode && (
+            <div
+              className={`${
+                selectedNoteId ? 'hidden md:flex' : 'flex'
+              } w-full md:w-auto h-full shrink-0`}
+            >
+              <NoteListPane
+                notes={notes}
+                folders={folders}
+                tags={tags}
+                loading={notesLoading}
+                onSelectNote={(id) => setSelectedNoteId(id)}
+                onCreateNote={() => void handleCreateNote()}
+                onTogglePin={(note) =>
+                  void handleUpdateNote(note.id, { isPinned: !note.isPinned })
+                }
+                onToggleFavorite={(note) =>
+                  void handleUpdateNote(note.id, { isFavorite: !note.isFavorite })
+                }
+                onToggleArchive={(note) =>
+                  void handleUpdateNote(note.id, { isArchived: !note.isArchived })
+                }
+                onTrashNote={(note) => void handleTrashNote(note)}
+                onRestoreNote={(note) => void handleRestoreNote(note)}
+                onDeletePermanently={(note) => void handleDeletePermanently(note)}
+                onEmptyTrash={() => void handleEmptyTrash()}
+              />
+            </div>
+          )}
 
           <div
             className={`${
-              selectedNoteId ? 'flex' : 'hidden md:flex'
+              selectedNoteId || zenMode ? 'flex' : 'hidden md:flex'
             } flex-1 min-w-0 h-full`}
           >
             <NoteEditorPane
               note={selectedNote}
+              allNotes={allActiveNotes}
               folders={folders}
               tags={tags}
               onUpdateNote={handleUpdateNote}
@@ -471,6 +533,7 @@ export default function App() {
               onCreateReminder={handleCreateReminder}
               onDeleteReminder={handleDeleteReminder}
               onCreateNote={(tpl) => void handleCreateNote(tpl)}
+              onOpenOrCreateWikiLink={(t) => void handleOpenOrCreateWikiLink(t)}
               onBackMobile={() => setSelectedNoteId(null)}
             />
           </div>
@@ -478,9 +541,23 @@ export default function App() {
       )}
       </div>
 
-      {(!selectedNoteId || activeView === 'calendar') && (
-        <MobileBottomNav onCreateNote={() => void handleCreateNote()} />
+      {zenMode && (
+        <button
+          type="button"
+          onClick={() => setZenMode(false)}
+          className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-zinc-900/90 dark:bg-zinc-100/90 text-white dark:text-zinc-900 text-xs font-medium shadow-lg hover:opacity-90 transition-opacity"
+        >
+          <MinimizeIcon size={13} />
+          <span>Exit Focus (⌘⇧F)</span>
+        </button>
       )}
+
+      {!zenMode &&
+        (!selectedNoteId ||
+          activeView === 'calendar' ||
+          activeView === 'insights') && (
+          <MobileBottomNav onCreateNote={() => void handleCreateNote()} />
+        )}
 
       <SettingsModal
         open={settingsOpen}

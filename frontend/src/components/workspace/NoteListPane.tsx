@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { useUIStore } from '../../store/uiStore';
 import type { Folder, Note, SortOption, Tag } from '../../types';
 import { formatRelativeTime, stripMarkdown } from '../../utils/templates';
@@ -5,6 +6,8 @@ import {
   ArchiveIcon,
   BellIcon,
   CheckSquareIcon,
+  GridIcon,
+  LayoutListIcon,
   PanelLeftIcon,
   PinIcon,
   PlusIcon,
@@ -58,7 +61,31 @@ export default function NoteListPane({
     sidebarCollapsed,
     toggleSidebar,
     setMobileSidebarOpen,
+    listLayout,
+    toggleListLayout,
+    filterHasTasks,
+    filterHasReminders,
+    filterPinnedOnly,
+    toggleFilterHasTasks,
+    toggleFilterHasReminders,
+    toggleFilterPinnedOnly,
+    clearFilters,
   } = useUIStore();
+
+  const filteredNotes = useMemo(() => {
+    return notes.filter((n) => {
+      if (filterPinnedOnly && !n.isPinned) return false;
+      if (filterHasReminders && !(n.reminders?.some((r) => !r.fired))) return false;
+      if (filterHasTasks) {
+        const hasChecklist = (n.checklistItems?.length ?? 0) > 0;
+        const hasInlineTask = /^\s*[-*+]\s+\[[ xX]\]/m.test(n.content);
+        if (!hasChecklist && !hasInlineTask) return false;
+      }
+      return true;
+    });
+  }, [notes, filterHasTasks, filterHasReminders, filterPinnedOnly]);
+
+  const hasActiveFilters = filterHasTasks || filterHasReminders || filterPinnedOnly;
 
   const getHeaderTitle = (): string => {
     switch (activeView) {
@@ -86,8 +113,10 @@ export default function NoteListPane({
     }
   };
 
-  const pinnedNotes = activeView === 'trash' ? [] : notes.filter((n) => n.isPinned);
-  const regularNotes = activeView === 'trash' ? notes : notes.filter((n) => !n.isPinned);
+  const pinnedNotes =
+    activeView === 'trash' ? [] : filteredNotes.filter((n) => n.isPinned);
+  const regularNotes =
+    activeView === 'trash' ? filteredNotes : filteredNotes.filter((n) => !n.isPinned);
 
   const renderNoteCard = (note: Note) => {
     const isSelected = selectedNoteId === note.id;
@@ -266,10 +295,18 @@ export default function NoteListPane({
           <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 truncate">
             {getHeaderTitle()}
           </h2>
-          <span className="text-xs text-zinc-400 tabular-nums">({notes.length})</span>
+          <span className="text-xs text-zinc-400 tabular-nums">({filteredNotes.length})</span>
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={toggleListLayout}
+            title={listLayout === 'list' ? 'Switch to Grid view' : 'Switch to List view'}
+            className="p-1.5 rounded-md text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+          >
+            {listLayout === 'list' ? <GridIcon size={14} /> : <LayoutListIcon size={14} />}
+          </button>
           {activeView === 'trash' ? (
             notes.length > 0 && (
               <button
@@ -343,6 +380,56 @@ export default function NoteListPane({
             </option>
           </select>
         </div>
+
+        {activeView !== 'trash' && (
+          <div className="flex items-center flex-wrap gap-1 pt-0.5">
+            <button
+              type="button"
+              onClick={toggleFilterHasTasks}
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border transition-colors ${
+                filterHasTasks
+                  ? 'bg-indigo-600 text-white border-indigo-600'
+                  : 'border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+              }`}
+            >
+              <CheckSquareIcon size={10} />
+              <span>Tasks</span>
+            </button>
+            <button
+              type="button"
+              onClick={toggleFilterHasReminders}
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border transition-colors ${
+                filterHasReminders
+                  ? 'bg-indigo-600 text-white border-indigo-600'
+                  : 'border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+              }`}
+            >
+              <BellIcon size={10} />
+              <span>Reminders</span>
+            </button>
+            <button
+              type="button"
+              onClick={toggleFilterPinnedOnly}
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border transition-colors ${
+                filterPinnedOnly
+                  ? 'bg-indigo-600 text-white border-indigo-600'
+                  : 'border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+              }`}
+            >
+              <PinIcon size={10} />
+              <span>Pinned</span>
+            </button>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="px-1.5 py-0.5 text-[10px] text-rose-500 hover:underline"
+              >
+                Reset
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Note List */}
@@ -356,24 +443,35 @@ export default function NoteListPane({
               />
             ))}
           </div>
-        ) : notes.length === 0 ? (
+        ) : filteredNotes.length === 0 ? (
           <div className="px-4 py-12 text-center">
             <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-3">
-              {searchQuery
-                ? 'No notes match your search.'
+              {searchQuery || hasActiveFilters
+                ? 'No notes match your search or active filters.'
                 : activeView === 'trash'
                 ? 'Trash is empty.'
                 : 'No notes in this view yet.'}
             </p>
-            {activeView !== 'trash' && !searchQuery && (
+            {hasActiveFilters ? (
               <button
                 type="button"
-                onClick={onCreateNote}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium transition-colors"
+                onClick={clearFilters}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800"
               >
-                <PlusIcon size={13} />
-                <span>Create Note</span>
+                Clear filters
               </button>
+            ) : (
+              activeView !== 'trash' &&
+              !searchQuery && (
+                <button
+                  type="button"
+                  onClick={onCreateNote}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium transition-colors"
+                >
+                  <PlusIcon size={13} />
+                  <span>Create Note</span>
+                </button>
+              )
             )}
           </div>
         ) : (
@@ -384,7 +482,15 @@ export default function NoteListPane({
                   <PinIcon size={10} />
                   <span>Pinned</span>
                 </div>
-                <div className="space-y-0.5">{pinnedNotes.map(renderNoteCard)}</div>
+                <div
+                  className={
+                    listLayout === 'grid'
+                      ? 'grid grid-cols-2 gap-1.5'
+                      : 'space-y-0.5'
+                  }
+                >
+                  {pinnedNotes.map(renderNoteCard)}
+                </div>
               </div>
             )}
 
@@ -395,7 +501,15 @@ export default function NoteListPane({
                     Notes
                   </div>
                 )}
-                <div className="space-y-0.5">{regularNotes.map(renderNoteCard)}</div>
+                <div
+                  className={
+                    listLayout === 'grid'
+                      ? 'grid grid-cols-2 gap-1.5'
+                      : 'space-y-0.5'
+                  }
+                >
+                  {regularNotes.map(renderNoteCard)}
+                </div>
               </div>
             )}
           </>

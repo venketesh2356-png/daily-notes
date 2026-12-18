@@ -1,58 +1,97 @@
 import { create } from 'zustand';
-import type { EditorMode, NavView, SortOption, ThemeMode } from '../types';
+import type {
+  EditorFont,
+  EditorFontSize,
+  EditorMode,
+  EditorWidth,
+  ListLayout,
+  NavView,
+  SortOption,
+  ThemeMode,
+} from '../types';
 
 const THEME_KEY = 'daily-notes-theme';
 const SIDEBAR_KEY = 'daily-notes-sidebar-collapsed';
 const EDITOR_MODE_KEY = 'daily-notes-editor-mode';
 const SORT_KEY = 'daily-notes-sort';
+const FONT_KEY = 'daily-notes-editor-font';
+const FONT_SIZE_KEY = 'daily-notes-editor-font-size';
+const WIDTH_KEY = 'daily-notes-editor-width';
+const AUTOSAVE_KEY = 'daily-notes-autosave';
+const SPELLCHECK_KEY = 'daily-notes-spellcheck';
+const LAYOUT_KEY = 'daily-notes-list-layout';
 
-function getInitialTheme(): ThemeMode {
+function safeGet(key: string): string | null {
   try {
-    const saved = localStorage.getItem(THEME_KEY);
-    if (saved === 'light' || saved === 'dark') return saved;
-    if (
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-color-scheme: dark)').matches
-    ) {
-      return 'dark';
-    }
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeSet(key: string, val: string): void {
+  try {
+    localStorage.setItem(key, val);
   } catch {
     // ignore storage errors
+  }
+}
+
+function getInitialTheme(): ThemeMode {
+  const saved = safeGet(THEME_KEY);
+  if (saved === 'light' || saved === 'dark') return saved;
+  if (
+    typeof window !== 'undefined' &&
+    window.matchMedia('(prefers-color-scheme: dark)').matches
+  ) {
+    return 'dark';
   }
   return 'light';
 }
 
 function getInitialBool(key: string, fallback: boolean): boolean {
-  try {
-    const val = localStorage.getItem(key);
-    if (val === 'true') return true;
-    if (val === 'false') return false;
-  } catch {
-    // ignore
-  }
+  const val = safeGet(key);
+  if (val === 'true') return true;
+  if (val === 'false') return false;
   return fallback;
 }
 
 function getInitialEditorMode(): EditorMode {
-  try {
-    const val = localStorage.getItem(EDITOR_MODE_KEY);
-    if (val === 'edit' || val === 'split' || val === 'preview') return val;
-  } catch {
-    // ignore
-  }
+  const val = safeGet(EDITOR_MODE_KEY);
+  if (val === 'edit' || val === 'split' || val === 'preview') return val;
   return 'split';
 }
 
 function getInitialSort(): SortOption {
-  try {
-    const val = localStorage.getItem(SORT_KEY);
-    if (val === 'updated' || val === 'created' || val === 'noteDate' || val === 'title') {
-      return val;
-    }
-  } catch {
-    // ignore
+  const val = safeGet(SORT_KEY);
+  if (val === 'updated' || val === 'created' || val === 'noteDate' || val === 'title') {
+    return val;
   }
   return 'updated';
+}
+
+function getInitialFont(): EditorFont {
+  const val = safeGet(FONT_KEY);
+  if (val === 'sans' || val === 'serif' || val === 'mono') return val;
+  return 'sans';
+}
+
+function getInitialFontSize(): EditorFontSize {
+  const val = safeGet(FONT_SIZE_KEY);
+  if (val === 'sm' || val === 'base' || val === 'lg') return val;
+  return 'base';
+}
+
+function getInitialWidth(): EditorWidth {
+  const val = safeGet(WIDTH_KEY);
+  if (val === 'narrow' || val === 'wide') return val;
+  return 'wide';
+}
+
+function getInitialLayout(): ListLayout {
+  const val = safeGet(LAYOUT_KEY);
+  if (val === 'list' || val === 'grid') return val;
+  return 'list';
 }
 
 function applyThemeToDom(theme: ThemeMode) {
@@ -74,16 +113,47 @@ interface UIState {
   editorMode: EditorMode;
   commandPaletteOpen: boolean;
 
+  // Interactive comfort & productivity toggles
+  editorFont: EditorFont;
+  editorFontSize: EditorFontSize;
+  editorWidth: EditorWidth;
+  autoSaveEnabled: boolean;
+  spellCheckEnabled: boolean;
+  listLayout: ListLayout;
+  zenMode: boolean;
+
+  // Interactive list filter toggles
+  filterHasTasks: boolean;
+  filterHasReminders: boolean;
+  filterPinnedOnly: boolean;
+
   setTheme: (theme: ThemeMode) => void;
   toggleTheme: () => void;
   toggleSidebar: () => void;
   setMobileSidebarOpen: (open: boolean) => void;
-  setView: (view: NavView, opts?: { folderId?: number | 'unfiled' | null; tagId?: number | null }) => void;
+  setView: (
+    view: NavView,
+    opts?: { folderId?: number | 'unfiled' | null; tagId?: number | null }
+  ) => void;
   setSelectedNoteId: (id: number | null) => void;
   setSearchQuery: (q: string) => void;
   setSortBy: (sort: SortOption) => void;
   setEditorMode: (mode: EditorMode) => void;
   setCommandPaletteOpen: (open: boolean) => void;
+
+  setEditorFont: (font: EditorFont) => void;
+  setEditorFontSize: (size: EditorFontSize) => void;
+  setEditorWidth: (width: EditorWidth) => void;
+  toggleAutoSave: () => void;
+  toggleSpellCheck: () => void;
+  setListLayout: (layout: ListLayout) => void;
+  toggleListLayout: () => void;
+  toggleZenMode: () => void;
+  setZenMode: (zen: boolean) => void;
+  toggleFilterHasTasks: () => void;
+  toggleFilterHasReminders: () => void;
+  toggleFilterPinnedOnly: () => void;
+  clearFilters: () => void;
 }
 
 const initialTheme = getInitialTheme();
@@ -102,13 +172,21 @@ export const useUIStore = create<UIState>((set) => ({
   editorMode: getInitialEditorMode(),
   commandPaletteOpen: false,
 
+  editorFont: getInitialFont(),
+  editorFontSize: getInitialFontSize(),
+  editorWidth: getInitialWidth(),
+  autoSaveEnabled: getInitialBool(AUTOSAVE_KEY, true),
+  spellCheckEnabled: getInitialBool(SPELLCHECK_KEY, true),
+  listLayout: getInitialLayout(),
+  zenMode: false,
+
+  filterHasTasks: false,
+  filterHasReminders: false,
+  filterPinnedOnly: false,
+
   setTheme: (theme) => {
     applyThemeToDom(theme);
-    try {
-      localStorage.setItem(THEME_KEY, theme);
-    } catch {
-      // ignore
-    }
+    safeSet(THEME_KEY, theme);
     set({ theme });
   },
 
@@ -116,22 +194,14 @@ export const useUIStore = create<UIState>((set) => ({
     set((state) => {
       const next: ThemeMode = state.theme === 'dark' ? 'light' : 'dark';
       applyThemeToDom(next);
-      try {
-        localStorage.setItem(THEME_KEY, next);
-      } catch {
-        // ignore
-      }
+      safeSet(THEME_KEY, next);
       return { theme: next };
     }),
 
   toggleSidebar: () =>
     set((state) => {
       const next = !state.sidebarCollapsed;
-      try {
-        localStorage.setItem(SIDEBAR_KEY, String(next));
-      } catch {
-        // ignore
-      }
+      safeSet(SIDEBAR_KEY, String(next));
       return { sidebarCollapsed: next };
     }),
 
@@ -150,22 +220,75 @@ export const useUIStore = create<UIState>((set) => ({
   setSearchQuery: (searchQuery) => set({ searchQuery }),
 
   setSortBy: (sortBy) => {
-    try {
-      localStorage.setItem(SORT_KEY, sortBy);
-    } catch {
-      // ignore
-    }
+    safeSet(SORT_KEY, sortBy);
     set({ sortBy });
   },
 
   setEditorMode: (editorMode) => {
-    try {
-      localStorage.setItem(EDITOR_MODE_KEY, editorMode);
-    } catch {
-      // ignore
-    }
+    safeSet(EDITOR_MODE_KEY, editorMode);
     set({ editorMode });
   },
 
   setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
+
+  setEditorFont: (editorFont) => {
+    safeSet(FONT_KEY, editorFont);
+    set({ editorFont });
+  },
+
+  setEditorFontSize: (editorFontSize) => {
+    safeSet(FONT_SIZE_KEY, editorFontSize);
+    set({ editorFontSize });
+  },
+
+  setEditorWidth: (editorWidth) => {
+    safeSet(WIDTH_KEY, editorWidth);
+    set({ editorWidth });
+  },
+
+  toggleAutoSave: () =>
+    set((state) => {
+      const next = !state.autoSaveEnabled;
+      safeSet(AUTOSAVE_KEY, String(next));
+      return { autoSaveEnabled: next };
+    }),
+
+  toggleSpellCheck: () =>
+    set((state) => {
+      const next = !state.spellCheckEnabled;
+      safeSet(SPELLCHECK_KEY, String(next));
+      return { spellCheckEnabled: next };
+    }),
+
+  setListLayout: (listLayout) => {
+    safeSet(LAYOUT_KEY, listLayout);
+    set({ listLayout });
+  },
+
+  toggleListLayout: () =>
+    set((state) => {
+      const next: ListLayout = state.listLayout === 'list' ? 'grid' : 'list';
+      safeSet(LAYOUT_KEY, next);
+      return { listLayout: next };
+    }),
+
+  toggleZenMode: () => set((state) => ({ zenMode: !state.zenMode })),
+
+  setZenMode: (zenMode) => set({ zenMode }),
+
+  toggleFilterHasTasks: () =>
+    set((state) => ({ filterHasTasks: !state.filterHasTasks })),
+
+  toggleFilterHasReminders: () =>
+    set((state) => ({ filterHasReminders: !state.filterHasReminders })),
+
+  toggleFilterPinnedOnly: () =>
+    set((state) => ({ filterPinnedOnly: !state.filterPinnedOnly })),
+
+  clearFilters: () =>
+    set({
+      filterHasTasks: false,
+      filterHasReminders: false,
+      filterPinnedOnly: false,
+    }),
 }));
