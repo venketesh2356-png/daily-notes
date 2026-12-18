@@ -28,6 +28,13 @@ function isSafeUrl(url: string): boolean {
   );
 }
 
+function isSafeImageUrl(url: string): boolean {
+  if (isSafeUrl(url)) return true;
+  return /^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-z0-9+/=]+$/i.test(
+    url.trim()
+  );
+}
+
 function renderInline(
   text: string,
   keyPrefix: string,
@@ -70,7 +77,7 @@ function renderInline(
       );
     } else if (token.startsWith('![')) {
       const imgMatch = /^!\[([^\]]*)\]\(([^)]+)\)$/.exec(token);
-      if (imgMatch && isSafeUrl(imgMatch[2])) {
+      if (imgMatch && isSafeImageUrl(imgMatch[2])) {
         nodes.push(
           <img
             key={key}
