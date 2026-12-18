@@ -73,7 +73,7 @@ export function json(
   });
 }
 
-const MAX_BODY_BYTES = 2 * 1024 * 1024;
+const MAX_BODY_BYTES = 14 * 1024 * 1024;
 
 export async function parseJsonBody<T = Record<string, unknown>>(
   request: Request

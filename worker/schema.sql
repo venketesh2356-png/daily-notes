@@ -78,3 +78,13 @@ CREATE INDEX IF NOT EXISTS "Note_folderId_idx" ON "Note"("folderId");
 CREATE INDEX IF NOT EXISTS "ChecklistItem_noteId_idx" ON "ChecklistItem"("noteId");
 CREATE INDEX IF NOT EXISTS "Tag_userId_idx" ON "Tag"("userId");
 CREATE INDEX IF NOT EXISTS "Reminder_remindAt_fired_idx" ON "Reminder"("remindAt", "fired");
+
+CREATE TABLE IF NOT EXISTS "NoteChunk" (
+  "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+  "noteId" INTEGER NOT NULL,
+  "chunkIndex" INTEGER NOT NULL,
+  "content" TEXT NOT NULL,
+  CONSTRAINT "NoteChunk_noteId_fkey" FOREIGN KEY ("noteId") REFERENCES "Note"("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS "NoteChunk_noteId_idx" ON "NoteChunk"("noteId", "chunkIndex");

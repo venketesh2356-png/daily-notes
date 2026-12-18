@@ -13,6 +13,7 @@ import {
 import type { NoteTemplate } from '../../utils/templates';
 import {
   extractRawHtml,
+  isChunkedContent,
   isHtmlDocument,
   wrapHtmlDocument,
 } from '../../utils/htmlImport';
@@ -103,6 +104,7 @@ function getCoverClass(coverColor: string | null): string | null {
 
 interface NoteEditorPaneProps {
   note: Note | null;
+  loadingFullNote?: boolean;
   allNotes: Note[];
   folders: Folder[];
   tags: Tag[];
@@ -126,6 +128,7 @@ interface NoteEditorPaneProps {
 
 export default function NoteEditorPane({
   note,
+  loadingFullNote = false,
   allNotes,
   folders,
   tags,
@@ -188,6 +191,7 @@ export default function NoteEditorPane({
   const saveTimerRef = useRef<number | null>(null);
   const pendingPayloadRef = useRef<{ id: number; data: UpdateNotePayload } | null>(null);
   const latestNoteIdRef = useRef<number | null>(null);
+  const loadedContentChunkedRef = useRef<boolean>(false);
 
   const flushPendingSave = useCallback(async () => {
     if (saveTimerRef.current !== null) {
@@ -206,11 +210,12 @@ export default function NoteEditorPane({
     }
   }, [onUpdateNote]);
 
-  // Sync local editor state when switching notes
+  // Sync local editor state when switching notes or when full chunked content loads
   useEffect(() => {
     if (latestNoteIdRef.current !== (note?.id ?? null)) {
       void flushPendingSave();
       latestNoteIdRef.current = note?.id ?? null;
+      loadedContentChunkedRef.current = note ? isChunkedContent(note.content) : false;
       setTitle(note?.title ?? '');
       setContent(note?.content ?? '');
       setChecklistItems(note?.checklistItems ?? []);
@@ -222,8 +227,15 @@ export default function NoteEditorPane({
       setShowImagePopover(false);
       setShowTypographyPopover(false);
       setSlashMatch(null);
+    } else if (
+      note &&
+      loadedContentChunkedRef.current &&
+      !isChunkedContent(note.content)
+    ) {
+      loadedContentChunkedRef.current = false;
+      setContent(note.content);
     }
-  }, [note?.id, note?.title, note?.content, note?.checklistItems, flushPendingSave]);
+  }, [note?.id, note?.title, note?.content, note?.checklistItems, flushPendingSave, note]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -1408,7 +1420,17 @@ export default function NoteEditorPane({
 
       {/* Editor & Preview Area */}
       <div className="flex-1 min-h-0 flex overflow-hidden relative">
-        {isHtmlDoc ? (
+        {loadingFullNote || isChunkedContent(content) ? (
+          <div className="flex-1 flex flex-col items-center justify-center gap-3 p-8 text-center">
+            <div className="w-7 h-7 rounded-full border-2 border-indigo-500 border-t-transparent animate-spin" />
+            <div className="text-sm font-medium text-zinc-700 dark:text-zinc-200">
+              Loading full document...
+            </div>
+            <div className="text-xs text-zinc-400">
+              Fetching large HTML content from storage
+            </div>
+          </div>
+        ) : isHtmlDoc ? (
           <HtmlDocumentViewer
             title={title || note.title}
             rawHtml={extractRawHtml(content)}

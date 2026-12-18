@@ -126,7 +126,7 @@ export default function ImportHtmlModal({
     const tagIds = selectedTagId === '' ? [] : [Number(selectedTagId)];
 
     const itemsToProcess = [...readyItems];
-    const concurrency = 3;
+    const concurrency = 2;
     let cursor = 0;
 
     const worker = async () => {
@@ -214,7 +214,8 @@ export default function ImportHtmlModal({
               Bulk Import HTML Files
             </h2>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Save dashboards, reports, or web pages directly in Daily Notes (up to 900 KB per file)
+              Save dashboards, reports, or web pages directly in Daily Notes (up to{' '}
+              {formatByteSize(MAX_HTML_BYTES)} per file)
             </p>
           </div>
           <button
@@ -436,7 +437,9 @@ export default function ImportHtmlModal({
                           title={item.error}
                           className="px-2 py-0.5 rounded-full bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 text-[10px]"
                         >
-                          {item.status === 'too_large' ? '> 900 KB' : 'Error'}
+                          {item.status === 'too_large'
+                            ? `> ${formatByteSize(MAX_HTML_BYTES)}`
+                            : 'Error'}
                         </span>
                       )}
 

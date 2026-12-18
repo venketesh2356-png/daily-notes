@@ -1,8 +1,13 @@
 export const HTML_DOC_MARKER = '<!--DAILY_NOTES_HTML_DOCUMENT-->';
-export const MAX_HTML_BYTES = 900 * 1024; // 900 KB safe limit per D1 row
+export const CHUNKED_CONTENT_PREFIX = '<!--DAILY_NOTES_CHUNKED:';
+export const MAX_HTML_BYTES = 10 * 1024 * 1024; // 10 MB per HTML document (chunked in D1)
 
 export function isHtmlDocument(content: string): boolean {
   return content.startsWith(HTML_DOC_MARKER);
+}
+
+export function isChunkedContent(content: string): boolean {
+  return content.includes(CHUNKED_CONTENT_PREFIX);
 }
 
 export function wrapHtmlDocument(rawHtml: string): string {
@@ -39,7 +44,8 @@ export function extractHtmlTitle(rawHtml: string, filename: string): string {
 
 export function htmlToPlainSnippet(rawHtml: string, maxLen = 180): string {
   try {
-    const doc = new DOMParser().parseFromString(rawHtml, 'text/html');
+    const cleaned = rawHtml.replace(/<!--DAILY_NOTES_CHUNKED:\d+-->\s*/g, '');
+    const doc = new DOMParser().parseFromString(cleaned, 'text/html');
     doc
       .querySelectorAll('script, style, noscript, svg, template')
       .forEach((el) => el.remove());

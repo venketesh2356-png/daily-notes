@@ -1,5 +1,71 @@
 import { json } from "./http";
 
+const CHUNK_THRESHOLD = 400_000;
+const CHUNK_SIZE = 400_000;
+const HTML_MARKER = "<!--DAILY_NOTES_HTML_DOCUMENT-->";
+const CHUNKED_PREFIX = "<!--DAILY_NOTES_CHUNKED:";
+
+function isChunkedPlaceholder(content: string): boolean {
+  return content.includes(CHUNKED_PREFIX);
+}
+
+function buildChunkedPlaceholder(content: string): string {
+  const isHtml = content.startsWith(HTML_MARKER);
+  const rawPreview = isHtml
+    ? content
+        .slice(HTML_MARKER.length, HTML_MARKER.length + 12_000)
+        .replace(/<script[\s\S]*?<\/script>/gi, " ")
+        .replace(/<style[\s\S]*?<\/style>/gi, " ")
+        .replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 180)
+    : content.slice(0, 180);
+  const tag = `${CHUNKED_PREFIX}${content.length}-->`;
+  return isHtml ? `${HTML_MARKER}\n${tag}\n${rawPreview}` : `${tag}\n${rawPreview}`;
+}
+
+async function saveNoteContent(
+  db: D1Database,
+  noteId: number,
+  content: string
+): Promise<string> {
+  await db.prepare(`DELETE FROM "NoteChunk" WHERE "noteId" = ?`).bind(noteId).run();
+  if (content.length <= CHUNK_THRESHOLD) {
+    return content;
+  }
+  for (let offset = 0, idx = 0; offset < content.length; offset += CHUNK_SIZE, idx++) {
+    const chunk = content.slice(offset, offset + CHUNK_SIZE);
+    await db
+      .prepare(
+        `INSERT INTO "NoteChunk" ("noteId", "chunkIndex", "content") VALUES (?, ?, ?)`
+      )
+      .bind(noteId, idx, chunk)
+      .run();
+  }
+  return buildChunkedPlaceholder(content);
+}
+
+async function reassembleNoteContent(
+  db: D1Database,
+  noteId: number,
+  storedContent: string
+): Promise<string> {
+  if (!isChunkedPlaceholder(storedContent)) {
+    return storedContent;
+  }
+  const chunksRes = await db
+    .prepare(
+      `SELECT "content" FROM "NoteChunk" WHERE "noteId" = ? ORDER BY "chunkIndex" ASC`
+    )
+    .bind(noteId)
+    .all<{ content: string }>();
+  if (chunksRes.results.length === 0) {
+    return storedContent;
+  }
+  return chunksRes.results.map((c) => c.content).join("");
+}
+
 interface NoteRow {
   id: number;
   title: string;
@@ -188,6 +254,7 @@ export async function getHydratedNoteById(
     .bind(id, userId)
     .first<NoteRow>();
   if (!row) return null;
+  row.content = await reassembleNoteContent(db, id, row.content);
   const hydrated = await hydrateNotes(db, [row]);
   return hydrated[0] ?? null;
 }
@@ -386,6 +453,8 @@ export async function handleCreateNote(
   }
 
   const now = new Date().toISOString();
+  const initialContent =
+    content.length > CHUNK_THRESHOLD ? buildChunkedPlaceholder(content) : content;
   const insertRes = await db
     .prepare(
       `INSERT INTO "Note" ("title", "content", "createdAt", "updatedAt", "noteDate", "userId", "folderId", "isPinned", "isFavorite", "icon", "coverColor")
@@ -393,7 +462,7 @@ export async function handleCreateNote(
     )
     .bind(
       title,
-      content,
+      initialContent,
       now,
       now,
       noteDate,
@@ -407,6 +476,10 @@ export async function handleCreateNote(
     .run();
 
   const noteId = Number(insertRes.meta.last_row_id);
+
+  if (content.length > CHUNK_THRESHOLD) {
+    await saveNoteContent(db, noteId, content);
+  }
 
   if (Array.isArray(body.tagIds) && body.tagIds.length > 0) {
     const rawIds = body.tagIds.map(Number).filter((n) => Number.isInteger(n));
@@ -481,9 +554,10 @@ export async function handleUpdateNote(
     sets.push(`"title" = ?`);
     binds.push(body.title.trim().slice(0, 200) || "Untitled Note");
   }
-  if (typeof body.content === "string") {
+  if (typeof body.content === "string" && !isChunkedPlaceholder(body.content)) {
+    const storedContent = await saveNoteContent(db, noteId, body.content);
     sets.push(`"content" = ?`);
-    binds.push(body.content);
+    binds.push(storedContent);
   }
   if (body.noteDate !== undefined) {
     sets.push(`"noteDate" = ?`);

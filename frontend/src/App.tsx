@@ -21,6 +21,7 @@ import { useReminderPoller } from './hooks/useReminderPoller';
 import Login from './pages/Login';
 import { useUIStore } from './store/uiStore';
 import type { Folder, Note, Tag, User } from './types';
+import { isChunkedContent } from './utils/htmlImport';
 import type { NoteTemplate } from './utils/templates';
 
 export default function App() {
@@ -180,13 +181,23 @@ export default function App() {
     [notes, selectedNoteId]
   );
 
-  const { data: fetchedSelectedNote } = useQuery({
+  const needsFullFetch = Boolean(
+    selectedNoteId !== null &&
+      (!selectedNoteInList || isChunkedContent(selectedNoteInList.content))
+  );
+
+  const { data: fetchedSelectedNote, isFetching: fetchingFullNote } = useQuery({
     queryKey: ['note', selectedNoteId],
     queryFn: () => notesApi.getNoteById(selectedNoteId!),
-    enabled: isAuthenticated && selectedNoteId !== null && !selectedNoteInList,
+    enabled: isAuthenticated && needsFullFetch,
   });
 
-  const selectedNote: Note | null = selectedNoteInList ?? fetchedSelectedNote ?? null;
+  const selectedNote: Note | null = useMemo(() => {
+    if (fetchedSelectedNote && fetchedSelectedNote.id === selectedNoteId) {
+      return fetchedSelectedNote;
+    }
+    return selectedNoteInList ?? null;
+  }, [fetchedSelectedNote, selectedNoteId, selectedNoteInList]);
 
   const invalidateWorkspace = useCallback(async () => {
     await Promise.all([
@@ -556,6 +567,11 @@ export default function App() {
           >
             <NoteEditorPane
               note={selectedNote}
+              loadingFullNote={Boolean(
+                selectedNote &&
+                  isChunkedContent(selectedNote.content) &&
+                  fetchingFullNote
+              )}
               allNotes={allActiveNotes}
               folders={folders}
               tags={tags}
