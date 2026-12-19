@@ -1,7 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { useUIStore } from '../../store/uiStore';
 import { useCloudModule } from '../../hooks/useCloudModule';
+import { useVoiceDictation } from '../../hooks/useVoiceDictation';
+import {
+  VoiceDictationControl,
+  VoiceInterimBanner,
+} from '../ui/VoiceDictationControl';
 import type { Note, NoteStats, User } from '../../types';
 import {
   DEFAULT_HABITS,
@@ -79,6 +84,21 @@ export default function CommandHubView({
 
   const { data: scratchpad, setData: setScratchpad, syncing: scratchSyncing } =
     useCloudModule<string>('scratchpad', '');
+  const scratchpadRef = useRef(scratchpad);
+
+  useEffect(() => {
+    scratchpadRef.current = scratchpad;
+  }, [scratchpad]);
+
+  const voice = useVoiceDictation({
+    onFinalTranscript: (spoken) => {
+      const prev = scratchpadRef.current;
+      const sep = prev && !/[\s\n]$/.test(prev) ? ' ' : '';
+      const next = prev + sep + spoken;
+      scratchpadRef.current = next;
+      setScratchpad(next);
+    },
+  });
   const { data: tasks, setData: setTasks } = useCloudModule<KanbanTask[]>(
     'kanban',
     DEFAULT_KANBAN_TASKS
@@ -442,7 +462,15 @@ export default function CommandHubView({
                   {scratchStats.words} words
                 </p>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <VoiceDictationControl
+                  supported={voice.supported}
+                  isListening={voice.isListening}
+                  language={voice.language}
+                  onLanguageChange={voice.setLanguage}
+                  onToggle={voice.toggle}
+                  compact
+                />
                 {scratchpad.trim() && (
                   <button
                     type="button"
@@ -461,6 +489,15 @@ export default function CommandHubView({
                 </button>
               </div>
             </div>
+            {voice.isListening && (
+              <div className="mb-2 rounded-lg overflow-hidden border border-rose-200/80 dark:border-rose-900/60">
+                <VoiceInterimBanner
+                  language={voice.language}
+                  interimTranscript={voice.interimTranscript}
+                  onStop={voice.stop}
+                />
+              </div>
+            )}
             <textarea
               value={scratchpad}
               onChange={(e) => setScratchpad(e.target.value)}

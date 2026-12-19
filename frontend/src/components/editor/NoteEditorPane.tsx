@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { useUIStore } from '../../store/uiStore';
+import { useVoiceDictation } from '../../hooks/useVoiceDictation';
 import type { UpdateNotePayload } from '../../api/notes';
 import { uploadsApi } from '../../api/uploads';
 import type { ChecklistItem, Folder, Note, Tag } from '../../types';
@@ -30,6 +31,10 @@ import {
 import PomodoroWidget from '../workspace/PomodoroWidget';
 import ShareNoteModal from '../workspace/ShareNoteModal';
 import ToggleSwitch from '../ui/ToggleSwitch';
+import {
+  VoiceDictationControl,
+  VoiceInterimBanner,
+} from '../ui/VoiceDictationControl';
 import {
   ArchiveIcon,
   BellIcon,
@@ -182,6 +187,7 @@ export default function NoteEditorPane({
   const [uploadingImage, setUploadingImage] = useState(false);
   const [showTypographyPopover, setShowTypographyPopover] = useState(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [visualSyncTick, setVisualSyncTick] = useState(0);
   const [slashMatch, setSlashMatch] = useState<{
     start: number;
     end: number;
@@ -194,6 +200,16 @@ export default function NoteEditorPane({
   const saveTimerRef = useRef<number | null>(null);
   const pendingPayloadRef = useRef<{ id: number; data: UpdateNotePayload } | null>(null);
   const latestNoteIdRef = useRef<number | null>(null);
+  const contentRef = useRef('');
+  const editorModeRef = useRef(editorMode);
+
+  useEffect(() => {
+    contentRef.current = content;
+  }, [content]);
+
+  useEffect(() => {
+    editorModeRef.current = editorMode;
+  }, [editorMode]);
   const loadedContentChunkedRef = useRef<boolean>(false);
 
   const flushPendingSave = useCallback(async () => {
@@ -273,6 +289,57 @@ export default function NoteEditorPane({
     },
     [autoSaveEnabled, flushPendingSave]
   );
+
+  const handleVoiceTranscript = useCallback(
+    (spoken: string) => {
+      const noteId = latestNoteIdRef.current;
+      if (noteId === null) return;
+      const prev = contentRef.current;
+      const textarea = textareaRef.current;
+      let next: string;
+      let nextCursor: number | null = null;
+
+      if (
+        editorModeRef.current === 'markdown' &&
+        textarea &&
+        document.activeElement === textarea
+      ) {
+        const start = textarea.selectionStart ?? prev.length;
+        const end = textarea.selectionEnd ?? start;
+        const before = prev.slice(0, start);
+        const after = prev.slice(end);
+        const leadSpace = before && !/[\s\n]$/.test(before) ? ' ' : '';
+        const trailSpace = after && !/^[\s\n]/.test(after) ? ' ' : '';
+        next = before + leadSpace + spoken + trailSpace + after;
+        nextCursor = before.length + leadSpace.length + spoken.length;
+      } else {
+        const sep = prev && !/[\s\n]$/.test(prev) ? ' ' : '';
+        next = prev + sep + spoken;
+      }
+
+      contentRef.current = next;
+      setContent(next);
+      scheduleSave(noteId, { content: next });
+
+      if (editorModeRef.current === 'visual') {
+        setVisualSyncTick((t) => t + 1);
+      } else if (nextCursor !== null && textarea) {
+        window.requestAnimationFrame(() => {
+          textarea.setSelectionRange(nextCursor, nextCursor);
+        });
+      }
+    },
+    [scheduleSave]
+  );
+
+  const voice = useVoiceDictation({
+    onFinalTranscript: handleVoiceTranscript,
+  });
+  const stopVoice = voice.stop;
+
+  useEffect(() => {
+    stopVoice();
+  }, [note?.id, stopVoice]);
 
   const stats = useMemo(() => getWordStats(content), [content]);
 
@@ -748,6 +815,18 @@ export default function NoteEditorPane({
             {zenMode ? <MinimizeIcon size={15} /> : <MaximizeIcon size={15} />}
           </button>
 
+          {/* Voice Dictation */}
+          {!isReadOnly && !isHtmlDoc && (
+            <VoiceDictationControl
+              supported={voice.supported}
+              isListening={voice.isListening}
+              language={voice.language}
+              onLanguageChange={voice.setLanguage}
+              onToggle={voice.toggle}
+              compact
+            />
+          )}
+
           {/* View Mode Segmented Control */}
           {!isHtmlDoc && (
             <div className="flex items-center p-0.5 rounded-lg bg-zinc-100 dark:bg-[#161922] border border-zinc-200/70 dark:border-zinc-800 mr-1">
@@ -945,6 +1024,15 @@ export default function NoteEditorPane({
           )}
         </div>
       </header>
+
+      {/* Live Voice Dictation Banner */}
+      {voice.isListening && !isReadOnly && !isHtmlDoc && (
+        <VoiceInterimBanner
+          language={voice.language}
+          interimTranscript={voice.interimTranscript}
+          onStop={voice.stop}
+        />
+      )}
 
       {/* Trash Banner */}
       {isReadOnly && (
@@ -1457,7 +1545,7 @@ export default function NoteEditorPane({
           />
         ) : !isReadOnly && editorMode === 'visual' ? (
           <VisualBlockEditor
-            key={`${note.id}-visual`}
+            key={`${note.id}-visual-${visualSyncTick}`}
             initialMarkdown={content}
             readOnly={isReadOnly}
             spellCheck={spellCheckEnabled}
