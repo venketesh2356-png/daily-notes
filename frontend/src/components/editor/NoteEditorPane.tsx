@@ -846,8 +846,8 @@ export default function NoteEditorPane({
   return (
     <div className="flex-1 h-full flex flex-col bg-white dark:bg-[#0f1117] min-w-0">
       {/* Top Toolbar */}
-      <header className="h-12 px-4 flex items-center justify-between gap-2 border-b border-zinc-200/80 dark:border-zinc-800/80 shrink-0 overflow-hidden">
-        <div className="flex items-center gap-2 min-w-0 overflow-hidden">
+      <header className="h-12 px-3 flex items-center justify-between gap-2 border-b border-zinc-200/80 dark:border-zinc-800/80 shrink-0 overflow-x-auto">
+        <div className="flex items-center gap-2 shrink-0">
           {onBackMobile && (
             <button
               type="button"
@@ -858,12 +858,12 @@ export default function NoteEditorPane({
               <ChevronLeftIcon size={16} />
             </button>
           )}
-          <span className="hidden xl:inline text-xs text-zinc-500 dark:text-zinc-400 truncate">
+          <span className="hidden 2xl:inline max-w-[140px] text-xs text-zinc-500 dark:text-zinc-400 truncate">
             {note.folder ? `${note.folder.icon} ${note.folder.name}` : 'Unfiled'}
           </span>
-          <span className="hidden xl:inline text-zinc-300 dark:text-zinc-700 shrink-0">/</span>
+          <span className="hidden 2xl:inline text-zinc-300 dark:text-zinc-700 shrink-0">/</span>
           <span
-            className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full shrink-0 whitespace-nowrap ${
+            className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full shrink-0 whitespace-nowrap font-medium ${
               saveState === 'saving'
                 ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400'
                 : saveState === 'dirty'
@@ -892,8 +892,8 @@ export default function NoteEditorPane({
           )}
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
-          <div className="hidden xl:flex shrink-0">
+        <div className="flex items-center gap-0.5 shrink-0">
+          <div className="hidden 2xl:flex shrink-0 mr-1">
             <PomodoroWidget />
           </div>
 

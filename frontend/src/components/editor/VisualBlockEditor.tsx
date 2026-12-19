@@ -1043,6 +1043,15 @@ export default function VisualBlockEditor({
                               [block.id]: e.target.value,
                             }))
                           }
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              const url = (imageDraftUrls[block.id] ?? '').trim();
+                              if (!url) return;
+                              updateBlock(block.id, { url });
+                              window.setTimeout(() => onManualSave?.(), 50);
+                            }
+                          }}
                           placeholder="Or paste https:// image URL and click Apply..."
                           className="flex-1 px-2.5 py-1.5 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#0f1117] text-zinc-900 dark:text-zinc-100 focus:outline-none"
                         />
@@ -1052,6 +1061,7 @@ export default function VisualBlockEditor({
                             const url = (imageDraftUrls[block.id] ?? '').trim();
                             if (!url) return;
                             updateBlock(block.id, { url });
+                            window.setTimeout(() => onManualSave?.(), 50);
                           }}
                           className="px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800"
                         >

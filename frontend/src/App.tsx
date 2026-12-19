@@ -302,10 +302,21 @@ export default function App() {
   });
 
   const selectedNote: Note | null = useMemo(() => {
-    if (fetchedSelectedNote && fetchedSelectedNote.id === selectedNoteId) {
-      return fetchedSelectedNote;
+    const hasFetched = Boolean(
+      fetchedSelectedNote && fetchedSelectedNote.id === selectedNoteId
+    );
+    if (!selectedNoteInList) {
+      return hasFetched ? fetchedSelectedNote! : null;
     }
-    return selectedNoteInList ?? null;
+    if (hasFetched && fetchedSelectedNote) {
+      if (isChunkedContent(selectedNoteInList.content)) {
+        return fetchedSelectedNote;
+      }
+      if (fetchedSelectedNote.updatedAt > selectedNoteInList.updatedAt) {
+        return fetchedSelectedNote;
+      }
+    }
+    return selectedNoteInList;
   }, [fetchedSelectedNote, selectedNoteId, selectedNoteInList]);
 
   const invalidateWorkspace = useCallback(async () => {
@@ -430,6 +441,15 @@ export default function App() {
     try {
       const created = await notesApi.createNote(payload);
 
+      queryClient.setQueryData<Note>(['note', created.id], created);
+      queryClient.setQueryData<Note[]>(['notes', notesQueryParams], (old) =>
+        old ? [created, ...old.filter((n) => n.id !== created.id)] : [created]
+      );
+      queryClient.setQueryData<Note[]>(['notes', 'palette'], (old) =>
+        old ? [created, ...old.filter((n) => n.id !== created.id)] : [created]
+      );
+      void offlineCacheSet(`note:${created.id}`, created);
+
       if (
         isOsFullView ||
         activeView === 'html' ||
@@ -500,11 +520,15 @@ export default function App() {
     }
 
     try {
-      await notesApi.updateNote(id, data);
+      const updated = await notesApi.updateNote(id, data);
+      queryClient.setQueryData<Note>(['note', id], updated);
+      queryClient.setQueriesData({ queryKey: ['notes'] }, (old: unknown) =>
+        Array.isArray(old)
+          ? old.map((item) => ((item as Note).id === id ? updated : item))
+          : old
+      );
+      void offlineCacheSet(`note:${id}`, updated);
       await invalidateWorkspace();
-      if (selectedNoteId === id) {
-        await queryClient.invalidateQueries({ queryKey: ['note', id] });
-      }
     } catch (err) {
       if (isNetworkError(err)) {
         await enqueueOfflineUpdateNote(id, data);
