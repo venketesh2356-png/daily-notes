@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { authApi } from './api/auth';
@@ -10,34 +10,16 @@ import { tagsApi } from './api/tags';
 import { resetUploadStatusCache } from './api/uploads';
 import { workspaceApi } from './api/workspace';
 import AmbientAudioDock from './components/workspace/AmbientAudioDock';
-import AppearanceStudioModal from './components/workspace/AppearanceStudioModal';
-import CalendarView from './components/workspace/CalendarView';
-import CanvasStudioView from './components/workspace/CanvasStudioView';
 import CommandHubView from './components/workspace/CommandHubView';
-import CommandPalette from './components/workspace/CommandPalette';
-import FilesVaultView from './components/workspace/FilesVaultView';
-import FinanceView from './components/workspace/FinanceView';
-import GuidedTourOverlay from './components/workspace/GuidedTourOverlay';
-import ImportHtmlModal from './components/workspace/ImportHtmlModal';
-import InsightsView from './components/workspace/InsightsView';
-import KeywordSearchView from './components/workspace/KeywordSearchView';
-import KnowledgeGraphView from './components/workspace/KnowledgeGraphView';
 import MobileBottomNav from './components/workspace/MobileBottomNav';
-import NoteEditorPane from './components/editor/NoteEditorPane';
-import NoteListPane from './components/workspace/NoteListPane';
-import SettingsModal from './components/workspace/SettingsModal';
 import Sidebar from './components/workspace/Sidebar';
-import SplitReferencePane from './components/editor/SplitReferencePane';
-import StudyHubView from './components/workspace/StudyHubView';
-import TaskBoardView from './components/workspace/TaskBoardView';
-import TemplateGalleryModal from './components/workspace/TemplateGalleryModal';
-import VaultView from './components/workspace/VaultView';
-import WorkToolkitView from './components/workspace/WorkToolkitView';
 import { MinimizeIcon, WifiOffIcon } from './components/ui/Icons';
-import { ToolGuideModal } from './components/ui/ToolGuide';
+import {
+  ChunkErrorBoundary,
+  LazyViewFallback,
+} from './components/ui/LazyBoundary';
 import { useOfflineAndPwa } from './hooks/useOfflineAndPwa';
 import { useReminderPoller } from './hooks/useReminderPoller';
-import Login from './pages/Login';
 import { useUIStore } from './store/uiStore';
 import type { Folder, Note, Tag, User } from './types';
 import {
@@ -56,6 +38,29 @@ import {
   withOfflineCache,
 } from './utils/offlineStore';
 import type { NoteTemplate } from './utils/templates';
+
+const Login = lazy(() => import('./pages/Login'));
+const AppearanceStudioModal = lazy(() => import('./components/workspace/AppearanceStudioModal'));
+const CalendarView = lazy(() => import('./components/workspace/CalendarView'));
+const CanvasStudioView = lazy(() => import('./components/workspace/CanvasStudioView'));
+const CommandPalette = lazy(() => import('./components/workspace/CommandPalette'));
+const FilesVaultView = lazy(() => import('./components/workspace/FilesVaultView'));
+const FinanceView = lazy(() => import('./components/workspace/FinanceView'));
+const GuidedTourOverlay = lazy(() => import('./components/workspace/GuidedTourOverlay'));
+const ImportHtmlModal = lazy(() => import('./components/workspace/ImportHtmlModal'));
+const InsightsView = lazy(() => import('./components/workspace/InsightsView'));
+const KeywordSearchView = lazy(() => import('./components/workspace/KeywordSearchView'));
+const KnowledgeGraphView = lazy(() => import('./components/workspace/KnowledgeGraphView'));
+const NoteEditorPane = lazy(() => import('./components/editor/NoteEditorPane'));
+const NoteListPane = lazy(() => import('./components/workspace/NoteListPane'));
+const SettingsModal = lazy(() => import('./components/workspace/SettingsModal'));
+const SplitReferencePane = lazy(() => import('./components/editor/SplitReferencePane'));
+const StudyHubView = lazy(() => import('./components/workspace/StudyHubView'));
+const TaskBoardView = lazy(() => import('./components/workspace/TaskBoardView'));
+const TemplateGalleryModal = lazy(() => import('./components/workspace/TemplateGalleryModal'));
+const ToolGuideModal = lazy(() => import('./components/ui/ToolGuideModal'));
+const VaultView = lazy(() => import('./components/workspace/VaultView'));
+const WorkToolkitView = lazy(() => import('./components/workspace/WorkToolkitView'));
 
 export default function App() {
   const queryClient = useQueryClient();
@@ -102,6 +107,7 @@ export default function App() {
     setZenMode,
     setEditorMode,
     setHighlightKeyword,
+    activeToolGuideId,
   } = useUIStore();
 
   // Verify stored token on mount and listen for 401 unauthorized events
@@ -850,13 +856,15 @@ export default function App() {
 
   if (!authToken || !user) {
     return (
-      <Login
-        onLogin={(token, loggedInUser) => {
-          setAuthToken(token);
-          setUser(loggedInUser);
-          void offlineCacheSet('auth:user', loggedInUser);
-        }}
-      />
+      <Suspense fallback={<LazyViewFallback fullScreen />}>
+        <Login
+          onLogin={(token, loggedInUser) => {
+            setAuthToken(token);
+            setUser(loggedInUser);
+            void offlineCacheSet('auth:user', loggedInUser);
+          }}
+        />
+      </Suspense>
     );
   }
 
@@ -928,6 +936,8 @@ export default function App() {
           </div>
         )}
         <div className="flex-1 min-h-0 min-w-0 flex overflow-hidden">
+        <ChunkErrorBoundary>
+          <Suspense fallback={<LazyViewFallback />}>
       {activeView === 'hub' && !zenMode ? (
         <CommandHubView
           user={user}
@@ -1092,6 +1102,8 @@ export default function App() {
           )}
         </div>
       )}
+          </Suspense>
+        </ChunkErrorBoundary>
         </div>
       </div>
 
@@ -1112,76 +1124,90 @@ export default function App() {
 
       <AmbientAudioDock />
 
-      <SettingsModal
-        open={settingsOpen}
-        user={user}
-        folders={folders}
-        onClose={() => setSettingsOpen(false)}
-        onLogout={handleLogout}
-        onAccountDeleted={() => {
-          setSettingsOpen(false);
-          handleLogout();
-        }}
-        onWorkspaceImported={async () => {
-          await invalidateWorkspace();
-          await queryClient.invalidateQueries({ queryKey: ['workspace'] });
-        }}
-        onOpenAppearance={() => setAppearanceOpen(true)}
-        onStartTour={handleStartTour}
-      />
+      <Suspense fallback={null}>
+        {settingsOpen && (
+          <SettingsModal
+            open={settingsOpen}
+            user={user}
+            folders={folders}
+            onClose={() => setSettingsOpen(false)}
+            onLogout={handleLogout}
+            onAccountDeleted={() => {
+              setSettingsOpen(false);
+              handleLogout();
+            }}
+            onWorkspaceImported={async () => {
+              await invalidateWorkspace();
+              await queryClient.invalidateQueries({ queryKey: ['workspace'] });
+            }}
+            onOpenAppearance={() => setAppearanceOpen(true)}
+            onStartTour={handleStartTour}
+          />
+        )}
 
-      <AppearanceStudioModal
-        open={appearanceOpen}
-        onClose={() => setAppearanceOpen(false)}
-      />
+        {appearanceOpen && (
+          <AppearanceStudioModal
+            open={appearanceOpen}
+            onClose={() => setAppearanceOpen(false)}
+          />
+        )}
 
-      <GuidedTourOverlay
-        open={tourOpen}
-        onClose={handleCloseTour}
-        onOpenTemplates={() => setTemplateGalleryOpen(true)}
-        onOpenAppearance={() => setAppearanceOpen(true)}
-        onOpenCommandPalette={() => setCommandPaletteOpen(true)}
-      />
+        {tourOpen && (
+          <GuidedTourOverlay
+            open={tourOpen}
+            onClose={handleCloseTour}
+            onOpenTemplates={() => setTemplateGalleryOpen(true)}
+            onOpenAppearance={() => setAppearanceOpen(true)}
+            onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+          />
+        )}
 
-      <ToolGuideModal onStartTour={handleStartTour} />
+        {activeToolGuideId && <ToolGuideModal onStartTour={handleStartTour} />}
 
-      <TemplateGalleryModal
-        open={templateGalleryOpen}
-        onClose={() => setTemplateGalleryOpen(false)}
-        onSelectTemplate={(tpl) => void handleCreateNote(tpl)}
-      />
+        {templateGalleryOpen && (
+          <TemplateGalleryModal
+            open={templateGalleryOpen}
+            onClose={() => setTemplateGalleryOpen(false)}
+            onSelectTemplate={(tpl) => void handleCreateNote(tpl)}
+          />
+        )}
 
-      <ImportHtmlModal
-        open={importHtmlOpen}
-        folders={folders}
-        tags={tags}
-        onClose={() => setImportHtmlOpen(false)}
-        onCreateFolder={handleCreateFolder}
-        onImportComplete={async (firstCreatedId, mode) => {
-          await invalidateWorkspace();
-          if (firstCreatedId !== null) {
-            setView(mode === 'preserve' ? 'html' : 'all');
-            setSelectedNoteId(firstCreatedId);
-          }
-        }}
-      />
+        {importHtmlOpen && (
+          <ImportHtmlModal
+            open={importHtmlOpen}
+            folders={folders}
+            tags={tags}
+            onClose={() => setImportHtmlOpen(false)}
+            onCreateFolder={handleCreateFolder}
+            onImportComplete={async (firstCreatedId, mode) => {
+              await invalidateWorkspace();
+              if (firstCreatedId !== null) {
+                setView(mode === 'preserve' ? 'html' : 'all');
+                setSelectedNoteId(firstCreatedId);
+              }
+            }}
+          />
+        )}
 
-      <CommandPalette
-        notes={allActiveNotes}
-        folders={folders}
-        tags={tags}
-        onCreateNote={(tpl) => void handleCreateNote(tpl)}
-        onOpenImportHtml={() => setImportHtmlOpen(true)}
-        onOpenTemplateGallery={() => setTemplateGalleryOpen(true)}
-        onOpenAppearance={() => setAppearanceOpen(true)}
-        onOpenSettings={() => setSettingsOpen(true)}
-        onStartTour={handleStartTour}
-        onLogout={handleLogout}
-        onOpenNote={(note) => {
-          setView(isHtmlDocument(note.content) ? 'html' : 'all');
-          setSelectedNoteId(note.id);
-        }}
-      />
+        {commandPaletteOpen && (
+          <CommandPalette
+            notes={allActiveNotes}
+            folders={folders}
+            tags={tags}
+            onCreateNote={(tpl) => void handleCreateNote(tpl)}
+            onOpenImportHtml={() => setImportHtmlOpen(true)}
+            onOpenTemplateGallery={() => setTemplateGalleryOpen(true)}
+            onOpenAppearance={() => setAppearanceOpen(true)}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onStartTour={handleStartTour}
+            onLogout={handleLogout}
+            onOpenNote={(note) => {
+              setView(isHtmlDocument(note.content) ? 'html' : 'all');
+              setSelectedNoteId(note.id);
+            }}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

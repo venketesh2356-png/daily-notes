@@ -1,9 +1,17 @@
+import { lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from 'react-hot-toast';
+import {
+  ChunkErrorBoundary,
+  LazyViewFallback,
+} from './components/ui/LazyBoundary';
 import './index.css';
-import App from './App.tsx';
-import PublicSharePage from './pages/PublicSharePage.tsx';
+
+// eslint-disable-next-line react-refresh/only-export-components
+const App = lazy(() => import('./App.tsx'));
+// eslint-disable-next-line react-refresh/only-export-components
+const PublicSharePage = lazy(() => import('./pages/PublicSharePage.tsx'));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -34,11 +42,15 @@ const shareMatch = /^\/s\/([a-f0-9]{16,48})\/?$/i.exec(window.location.pathname)
 
 createRoot(root).render(
   <QueryClientProvider client={queryClient}>
-    {shareMatch ? (
-      <PublicSharePage token={shareMatch[1].toLowerCase()} />
-    ) : (
-      <App />
-    )}
+    <ChunkErrorBoundary>
+      <Suspense fallback={<LazyViewFallback fullScreen />}>
+        {shareMatch ? (
+          <PublicSharePage token={shareMatch[1].toLowerCase()} />
+        ) : (
+          <App />
+        )}
+      </Suspense>
+    </ChunkErrorBoundary>
     <Toaster
       position="bottom-right"
       toastOptions={{
