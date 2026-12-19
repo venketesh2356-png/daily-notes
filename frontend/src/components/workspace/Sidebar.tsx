@@ -27,6 +27,7 @@ import {
   SunIcon,
   TrashIcon,
   UploadIcon,
+  WalletIcon,
   WrenchIcon,
   XIcon,
 } from '../ui/Icons';
@@ -296,6 +297,7 @@ export default function Sidebar({
             {renderPrimaryNav('board', 'Task Board', <KanbanIcon size={14} />)}
             {renderPrimaryNav('canvas', 'Canvas Studio', <PenToolIcon size={14} />)}
             {renderPrimaryNav('vault', 'Vault & Snippets', <BookmarkIcon size={14} />)}
+            {renderPrimaryNav('finance', 'Money & Bills', <WalletIcon size={14} />)}
             {renderPrimaryNav('toolkit', 'Work Toolkit', <WrenchIcon size={14} />)}
             {renderPrimaryNav('calendar', 'Calendar', <CalendarIcon size={14} />)}
             {renderPrimaryNav('insights', 'Insights', <BarChartIcon size={14} />)}

@@ -45,18 +45,38 @@ export interface SnippetItem {
   createdAt: string;
 }
 
+export type TransactionType = 'expense' | 'income';
+export type BillingCycle = 'monthly' | 'yearly' | 'quarterly' | 'weekly';
+
 export interface ExpenseEntry {
   id: string;
   title: string;
   amount: number;
   category: string;
   date: string; // YYYY-MM-DD
+  type?: TransactionType;
+  paymentMethod?: string;
+  notes?: string;
+}
+
+export interface SubscriptionItem {
+  id: string;
+  name: string;
+  amount: number;
+  cycle: BillingCycle;
+  nextDueDate: string; // YYYY-MM-DD
+  category: string;
+  autoPay?: boolean;
+  active: boolean;
+  notes?: string;
 }
 
 export interface ExpenseTrackerState {
   currency: '₹' | '$' | '€' | '£';
   monthlyBudget: number;
   entries: ExpenseEntry[];
+  categoryBudgets?: Record<string, number>;
+  subscriptions?: SubscriptionItem[];
 }
 
 export function getTodayDateKey(): string {
@@ -117,4 +137,6 @@ export const DEFAULT_EXPENSES: ExpenseTrackerState = {
   currency: '₹',
   monthlyBudget: 30000,
   entries: [],
+  categoryBudgets: {},
+  subscriptions: [],
 };

@@ -45,7 +45,8 @@ function getHostname(url: string): string {
 }
 
 export default function VaultView({ onSaveToNote }: VaultViewProps) {
-  const { sidebarCollapsed, toggleSidebar, setMobileSidebarOpen } = useUIStore();
+  const { sidebarCollapsed, toggleSidebar, setMobileSidebarOpen, setView } =
+    useUIStore();
   const [subTab, setSubTab] = useState<'bookmarks' | 'snippets' | 'expenses'>(
     'bookmarks'
   );
@@ -547,6 +548,15 @@ export default function VaultView({ onSaveToNote }: VaultViewProps) {
 
         {subTab === 'expenses' && (
           <div className="max-w-4xl mx-auto space-y-4">
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setView('finance')}
+                className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+              >
+                Open Full Money & Subscriptions Hub →
+              </button>
+            </div>
             {/* Summary Banner */}
             <div className="rounded-2xl border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-[#161922] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>

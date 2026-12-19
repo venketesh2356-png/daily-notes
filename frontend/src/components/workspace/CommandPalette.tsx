@@ -28,6 +28,7 @@ import {
   SunIcon,
   TrashIcon,
   UploadIcon,
+  WalletIcon,
   WrenchIcon,
 } from '../ui/Icons';
 
@@ -213,6 +214,13 @@ function CommandPaletteDialog({
         label: 'Go to Vault & Snippets',
         icon: <BookmarkIcon size={14} />,
         onSelect: () => setView('vault'),
+      },
+      {
+        id: 'nav-finance',
+        section: 'Navigate',
+        label: 'Go to Money & Subscriptions',
+        icon: <WalletIcon size={14} />,
+        onSelect: () => setView('finance'),
       },
       {
         id: 'nav-toolkit',

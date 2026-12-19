@@ -13,6 +13,7 @@ import CanvasStudioView from './components/workspace/CanvasStudioView';
 import CommandHubView from './components/workspace/CommandHubView';
 import CommandPalette from './components/workspace/CommandPalette';
 import FilesVaultView from './components/workspace/FilesVaultView';
+import FinanceView from './components/workspace/FinanceView';
 import ImportHtmlModal from './components/workspace/ImportHtmlModal';
 import InsightsView from './components/workspace/InsightsView';
 import MobileBottomNav from './components/workspace/MobileBottomNav';
@@ -156,6 +157,7 @@ export default function App() {
     activeView === 'board' ||
     activeView === 'canvas' ||
     activeView === 'vault' ||
+    activeView === 'finance' ||
     activeView === 'toolkit' ||
     activeView === 'calendar' ||
     activeView === 'insights';
@@ -599,6 +601,8 @@ export default function App() {
         <CanvasStudioView onSaveToNote={handleSaveToolToNote} />
       ) : activeView === 'vault' && !zenMode ? (
         <VaultView onSaveToNote={handleSaveToolToNote} />
+      ) : activeView === 'finance' && !zenMode ? (
+        <FinanceView onSaveToNote={handleSaveToolToNote} />
       ) : activeView === 'toolkit' && !zenMode ? (
         <WorkToolkitView onSaveToNote={handleSaveToolToNote} />
       ) : activeView === 'calendar' && !zenMode ? (
