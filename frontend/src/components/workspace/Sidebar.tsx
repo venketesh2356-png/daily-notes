@@ -10,6 +10,7 @@ import {
   CalendarIcon,
   ChevronDownIcon,
   CloudIcon,
+  CompassIcon,
   FileTextIcon,
   GlobeIcon,
   GraduationCapIcon,
@@ -62,6 +63,7 @@ interface SidebarProps {
   onOpenImportHtml: () => void;
   onOpenTemplateGallery?: () => void;
   onOpenAppearance?: () => void;
+  onStartTour?: () => void;
   onOpenSettings: () => void;
   onLogout: () => void;
   isOnline?: boolean;
@@ -84,6 +86,7 @@ export default function Sidebar({
   onOpenImportHtml,
   onOpenTemplateGallery,
   onOpenAppearance,
+  onStartTour,
   onOpenSettings,
   onLogout,
   isOnline = true,
@@ -155,6 +158,7 @@ export default function Sidebar({
     <button
       key={view}
       type="button"
+      data-tour={`nav-${view}`}
       onClick={() => setView(view)}
       className={navItemClass(activeView === view)}
     >
@@ -194,6 +198,7 @@ export default function Sidebar({
           {onOpenAppearance && (
             <button
               type="button"
+              data-tour="appearance"
               onClick={onOpenAppearance}
               title="Theme & Typography Studio"
               className="p-1.5 rounded-md text-zinc-500 hover:text-indigo-600 dark:text-zinc-400 dark:hover:text-indigo-400 hover:bg-zinc-200/60 dark:hover:bg-zinc-800 transition-colors"
@@ -239,7 +244,7 @@ export default function Sidebar({
           </kbd>
         </button>
 
-        <div className="relative flex gap-1">
+        <div className="relative flex gap-1" data-tour="new-note">
           <button
             type="button"
             onClick={() => {
@@ -642,6 +647,20 @@ export default function Sidebar({
             </span>
           </span>
         </div>
+
+        {onStartTour && (
+          <button
+            type="button"
+            onClick={() => {
+              setMobileSidebarOpen(false);
+              onStartTour();
+            }}
+            className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[13px] text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50/70 dark:hover:bg-indigo-950/35 transition-colors font-medium"
+          >
+            <CompassIcon size={14} />
+            <span>Feature Tour</span>
+          </button>
+        )}
 
         <button
           type="button"

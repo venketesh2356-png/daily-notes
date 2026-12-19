@@ -12,6 +12,7 @@ import {
 } from '../../utils/workspaceImport';
 import {
   CheckIcon,
+  CompassIcon,
   CopyIcon,
   DownloadIcon,
   KeyIcon,
@@ -32,6 +33,7 @@ interface SettingsModalProps {
   onAccountDeleted: () => void;
   onWorkspaceImported?: () => Promise<void>;
   onOpenAppearance?: () => void;
+  onStartTour?: () => void;
 }
 
 export default function SettingsModal({
@@ -43,6 +45,7 @@ export default function SettingsModal({
   onAccountDeleted,
   onWorkspaceImported,
   onOpenAppearance,
+  onStartTour,
 }: SettingsModalProps) {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -298,6 +301,33 @@ export default function SettingsModal({
                 className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium shrink-0"
               >
                 Customize
+              </button>
+            </section>
+          )}
+          {onStartTour && (
+            <section className="p-3.5 rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#0f1117] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="h-8 w-8 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                  <CompassIcon size={16} />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                    Guided Feature Tour
+                  </div>
+                  <div className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                    Replay the 10-step walkthrough of every tool
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onStartTour();
+                }}
+                className="px-3 py-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800/70 bg-white dark:bg-[#1a1d27] hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 text-xs font-medium shrink-0"
+              >
+                Start Tour
               </button>
             </section>
           )}

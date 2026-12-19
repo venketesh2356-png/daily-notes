@@ -10,6 +10,7 @@ import {
   BookmarkIcon,
   CalendarIcon,
   CloudIcon,
+  CompassIcon,
   FileTextIcon,
   GlobeIcon,
   GraduationCapIcon,
@@ -53,6 +54,7 @@ interface CommandPaletteProps {
   onOpenTemplateGallery?: () => void;
   onOpenAppearance?: () => void;
   onOpenSettings?: () => void;
+  onStartTour?: () => void;
   onLogout: () => void;
   onOpenNote: (note: Note) => void;
 }
@@ -66,6 +68,7 @@ function CommandPaletteDialog({
   onOpenTemplateGallery,
   onOpenAppearance,
   onOpenSettings,
+  onStartTour,
   onLogout,
   onOpenNote,
   onClose,
@@ -154,6 +157,18 @@ function CommandPaletteDialog({
               hint: 'Appearance',
               icon: <PaletteIcon size={14} />,
               onSelect: () => onOpenAppearance(),
+            },
+          ]
+        : []),
+      ...(onStartTour
+        ? [
+            {
+              id: 'act-feature-tour',
+              section: 'Actions',
+              label: 'Start Guided Feature Tour',
+              hint: 'Help',
+              icon: <CompassIcon size={14} />,
+              onSelect: () => onStartTour(),
             },
           ]
         : []),
@@ -375,6 +390,7 @@ function CommandPaletteDialog({
     onOpenTemplateGallery,
     onOpenAppearance,
     onOpenSettings,
+    onStartTour,
     onLogout,
     onOpenNote,
     setView,

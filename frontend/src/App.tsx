@@ -16,6 +16,7 @@ import CommandHubView from './components/workspace/CommandHubView';
 import CommandPalette from './components/workspace/CommandPalette';
 import FilesVaultView from './components/workspace/FilesVaultView';
 import FinanceView from './components/workspace/FinanceView';
+import GuidedTourOverlay from './components/workspace/GuidedTourOverlay';
 import ImportHtmlModal from './components/workspace/ImportHtmlModal';
 import InsightsView from './components/workspace/InsightsView';
 import KnowledgeGraphView from './components/workspace/KnowledgeGraphView';
@@ -36,6 +37,10 @@ import { useReminderPoller } from './hooks/useReminderPoller';
 import Login from './pages/Login';
 import { useUIStore } from './store/uiStore';
 import type { Folder, Note, Tag, User } from './types';
+import {
+  hasCompletedFeatureTour,
+  markFeatureTourCompleted,
+} from './utils/featureTour';
 import { isChunkedContent, isHtmlDocument } from './utils/htmlImport';
 import {
   clearAllOfflineData,
@@ -62,6 +67,7 @@ export default function App() {
   const [importHtmlOpen, setImportHtmlOpen] = useState(false);
   const [templateGalleryOpen, setTemplateGalleryOpen] = useState(false);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
+  const [tourOpen, setTourOpen] = useState(false);
   const [splitOpen, setSplitOpen] = useState(false);
   const [splitNoteId, setSplitNoteId] = useState<number | null>(null);
   const [syncingOffline, setSyncingOffline] = useState(false);
@@ -84,6 +90,7 @@ export default function App() {
     searchQuery,
     sortBy,
     setView,
+    sidebarCollapsed,
     toggleSidebar,
     setCommandPaletteOpen,
     commandPaletteOpen,
@@ -161,6 +168,29 @@ export default function App() {
   }, [commandPaletteOpen, setCommandPaletteOpen, toggleSidebar, toggleZenMode]);
 
   const isAuthenticated = Boolean(authToken && user);
+
+  // Auto-launch the guided feature tour once for each first-time user
+  useEffect(() => {
+    if (!isAuthenticated || !user) return;
+    if (hasCompletedFeatureTour(user.id)) return;
+    const timer = window.setTimeout(() => {
+      setTourOpen(true);
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [isAuthenticated, user]);
+
+  const handleStartTour = useCallback(() => {
+    setZenMode(false);
+    if (sidebarCollapsed) toggleSidebar();
+    setTourOpen(true);
+  }, [setZenMode, sidebarCollapsed, toggleSidebar]);
+
+  const handleCloseTour = useCallback(() => {
+    setTourOpen(false);
+    if (user) {
+      markFeatureTourCompleted(user.id);
+    }
+  }, [user]);
 
   useReminderPoller(isAuthenticated, (noteId) => {
     setView('all');
@@ -768,6 +798,7 @@ export default function App() {
     setSelectedNoteId(null);
     setSplitOpen(false);
     setSplitNoteId(null);
+    setTourOpen(false);
     setZenMode(false);
     queryClient.clear();
     void clearAllOfflineData();
@@ -811,6 +842,7 @@ export default function App() {
           onOpenImportHtml={() => setImportHtmlOpen(true)}
           onOpenTemplateGallery={() => setTemplateGalleryOpen(true)}
           onOpenAppearance={() => setAppearanceOpen(true)}
+          onStartTour={handleStartTour}
           onOpenSettings={() => setSettingsOpen(true)}
           onLogout={handleLogout}
           isOnline={isOnline}
@@ -873,6 +905,7 @@ export default function App() {
           onCreateNote={() => void handleCreateNote()}
           onOpenImportHtml={() => setImportHtmlOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
+          onStartTour={handleStartTour}
           onLogout={handleLogout}
           onSaveToNote={handleSaveToolToNote}
         />
@@ -1040,11 +1073,20 @@ export default function App() {
           await queryClient.invalidateQueries({ queryKey: ['workspace'] });
         }}
         onOpenAppearance={() => setAppearanceOpen(true)}
+        onStartTour={handleStartTour}
       />
 
       <AppearanceStudioModal
         open={appearanceOpen}
         onClose={() => setAppearanceOpen(false)}
+      />
+
+      <GuidedTourOverlay
+        open={tourOpen}
+        onClose={handleCloseTour}
+        onOpenTemplates={() => setTemplateGalleryOpen(true)}
+        onOpenAppearance={() => setAppearanceOpen(true)}
+        onOpenCommandPalette={() => setCommandPaletteOpen(true)}
       />
 
       <TemplateGalleryModal
@@ -1077,6 +1119,7 @@ export default function App() {
         onOpenTemplateGallery={() => setTemplateGalleryOpen(true)}
         onOpenAppearance={() => setAppearanceOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
+        onStartTour={handleStartTour}
         onLogout={handleLogout}
         onOpenNote={(note) => {
           setView(isHtmlDocument(note.content) ? 'html' : 'all');

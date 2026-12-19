@@ -20,6 +20,7 @@ import { getWordStats } from '../../utils/templates';
 import {
   BookmarkIcon,
   CheckIcon,
+  CompassIcon,
   FileTextIcon,
   GlobeIcon,
   HeadphonesIcon,
@@ -46,6 +47,7 @@ interface CommandHubViewProps {
   onCreateNote: () => void;
   onOpenImportHtml: () => void;
   onOpenSettings: () => void;
+  onStartTour?: () => void;
   onLogout: () => void;
   onSaveToNote: (title: string, content: string, icon?: string) => Promise<void>;
 }
@@ -65,6 +67,7 @@ export default function CommandHubView({
   onCreateNote,
   onOpenImportHtml,
   onOpenSettings,
+  onStartTour,
   onLogout,
   onSaveToNote,
 }: CommandHubViewProps) {
@@ -242,6 +245,17 @@ export default function CommandHubView({
               ⌘K
             </kbd>
           </button>
+          {onStartTour && (
+            <button
+              type="button"
+              onClick={onStartTour}
+              title="Guided Feature Tour"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-indigo-200/80 dark:border-indigo-900/60 bg-indigo-50/60 dark:bg-indigo-950/35 text-xs font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-950/60 transition-colors"
+            >
+              <CompassIcon size={13} />
+              <span className="hidden sm:inline">Tour</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenSettings}
