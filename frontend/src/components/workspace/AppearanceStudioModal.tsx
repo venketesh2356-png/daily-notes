@@ -124,10 +124,10 @@ export default function AppearanceStudioModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#161922] shadow-2xl flex flex-col"
+        className="w-full max-w-2xl max-h-[90vh] overflow-hidden rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#161922] shadow-2xl flex flex-col"
       >
         {/* Header */}
-        <div className="px-6 py-4 border-b border-zinc-200/80 dark:border-zinc-800 flex items-center justify-between sticky top-0 bg-white dark:bg-[#161922] z-10">
+        <div className="px-6 py-4 border-b border-zinc-200/80 dark:border-zinc-800 flex items-center justify-between bg-white dark:bg-[#161922] shrink-0">
           <div className="flex items-center gap-2.5">
             <div className="h-8 w-8 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
               <PaletteIcon size={17} />
@@ -151,7 +151,7 @@ export default function AppearanceStudioModal({
           </button>
         </div>
 
-        <div className="p-6 space-y-6">
+        <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-6">
           {/* 1. Light / Dark Mode */}
           <section className="space-y-2.5">
             <h3 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
@@ -422,7 +422,7 @@ export default function AppearanceStudioModal({
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-3.5 border-t border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/60 dark:bg-[#13151d] flex items-center justify-between gap-3 sticky bottom-0">
+        <div className="px-6 py-3.5 border-t border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/60 dark:bg-[#13151d] flex items-center justify-between gap-3 shrink-0">
           <button
             type="button"
             onClick={() => {

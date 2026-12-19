@@ -2073,20 +2073,24 @@ export default function NoteEditorPane({
         )}
       </div>
 
-      {/* Checklist Panel */}
-      <ChecklistPanel
-        items={activeChecklist}
-        disabled={isReadOnly}
-        onChange={handleChecklistChange}
-      />
+      {/* Checklist Panel (hidden while note is AES-locked) */}
+      {!isLockedView && (
+        <ChecklistPanel
+          items={activeChecklist}
+          disabled={isReadOnly}
+          onChange={handleChecklistChange}
+        />
+      )}
 
-      {/* Backlinks & Outgoing Wiki-Links */}
-      <BacklinksPanel
-        currentNote={note}
-        content={activeContent}
-        allNotes={allNotes}
-        onOpenOrCreateWikiLink={onOpenOrCreateWikiLink}
-      />
+      {/* Backlinks & Outgoing Wiki-Links (hidden while note is AES-locked) */}
+      {!isLockedView && (
+        <BacklinksPanel
+          currentNote={note}
+          content={activeContent}
+          allNotes={allNotes}
+          onOpenOrCreateWikiLink={onOpenOrCreateWikiLink}
+        />
+      )}
 
       {/* Footer Status Bar */}
       <footer className="h-8 px-6 border-t border-zinc-200/70 dark:border-zinc-800/70 flex items-center justify-between text-[11px] text-zinc-400 dark:text-zinc-500 shrink-0">

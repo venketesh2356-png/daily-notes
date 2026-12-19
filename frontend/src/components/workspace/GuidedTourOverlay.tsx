@@ -466,8 +466,8 @@ function GuidedTourDialog({
                   key={item}
                   className="px-2.5 py-1.5 rounded-lg bg-zinc-50 dark:bg-[#0f1117] border border-zinc-200/70 dark:border-zinc-800 text-[11px] font-medium text-zinc-700 dark:text-zinc-200 flex items-center gap-1.5"
                 >
-                  <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 shrink-0" />
-                  <span className="truncate">{item}</span>
+                  <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 shrink-0 mt-0.5" />
+                  <span className="leading-snug">{item}</span>
                 </div>
               ))}
             </div>

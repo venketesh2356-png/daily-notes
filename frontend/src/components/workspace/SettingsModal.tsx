@@ -501,7 +501,15 @@ export default function SettingsModal({
               <span>Backup, Restore &amp; Import</span>
             </div>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Export your workspace, merge-restore a previous JSON backup, or bulk-import Markdown (`.md`) and `.txt` files.
+              Export your workspace, merge-restore a previous JSON backup, or bulk-import Markdown (
+              <code className="px-1 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 font-mono text-[10px]">
+                .md
+              </code>
+              ) and{' '}
+              <code className="px-1 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 font-mono text-[10px]">
+                .txt
+              </code>{' '}
+              files.
             </p>
 
             {importProgress && (
