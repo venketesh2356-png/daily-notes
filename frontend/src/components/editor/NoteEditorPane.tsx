@@ -190,6 +190,7 @@ export default function NoteEditorPane({
     toggleZenMode,
   } = useUIStore();
 
+  const [syncedNoteId, setSyncedNoteId] = useState<number | null>(null);
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [checklistItems, setChecklistItems] = useState<ChecklistItem[]>([]);
@@ -288,6 +289,12 @@ export default function NoteEditorPane({
     [onUpdateNote]
   );
 
+  const flushPendingSaveRef = useRef(flushPendingSave);
+
+  useEffect(() => {
+    flushPendingSaveRef.current = flushPendingSave;
+  }, [flushPendingSave]);
+
   // Sync local editor state when switching notes or when full chunked content loads
   useEffect(() => {
     if (latestNoteIdRef.current !== (note?.id ?? null)) {
@@ -296,6 +303,8 @@ export default function NoteEditorPane({
       latestNoteIdRef.current = note?.id ?? null;
       sessionLockRef.current = null;
       loadedContentChunkedRef.current = note ? isChunkedContent(note.content) : false;
+      contentRef.current = note?.content ?? '';
+      setSyncedNoteId(note?.id ?? null);
       setTitle(note?.title ?? '');
       setContent(note?.content ?? '');
       setChecklistItems(note?.checklistItems ?? []);
@@ -318,15 +327,34 @@ export default function NoteEditorPane({
       !isChunkedContent(note.content)
     ) {
       loadedContentChunkedRef.current = false;
+      contentRef.current = note.content;
       setContent(note.content);
+      setVisualSyncTick((t) => t + 1);
     }
   }, [note?.id, note?.title, note?.content, note?.checklistItems, flushPendingSave, note]);
 
-  // Cleanup on unmount
+  // Flush any pending save on unmount, pagehide, or tab hide so edits are never lost
   useEffect(() => {
+    const flushNow = () => {
+      if (pendingPayloadRef.current) {
+        void flushPendingSaveRef.current(sessionLockRef.current);
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushNow();
+      }
+    };
+    window.addEventListener('pagehide', flushNow);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
-      if (saveTimerRef.current !== null) {
+      window.removeEventListener('pagehide', flushNow);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      if (pendingPayloadRef.current) {
+        void flushPendingSaveRef.current(sessionLockRef.current);
+      } else if (saveTimerRef.current !== null) {
         window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
       }
     };
   }, []);
@@ -406,7 +434,12 @@ export default function NoteEditorPane({
     stopVoice();
   }, [note?.id, stopVoice]);
 
-  const stats = useMemo(() => getWordStats(content), [content]);
+  const isNoteSynced = note !== null && syncedNoteId === note.id;
+  const activeTitle = isNoteSynced ? title : (note?.title ?? '');
+  const activeContent = isNoteSynced ? content : (note?.content ?? '');
+  const activeChecklist = isNoteSynced ? checklistItems : (note?.checklistItems ?? []);
+
+  const stats = useMemo(() => getWordStats(activeContent), [activeContent]);
 
   if (!note) {
     const templates = getNoteTemplates();
@@ -451,7 +484,7 @@ export default function NoteEditorPane({
   const isEncryptedNote = isEncryptedContent(note.content);
   const isUnlocked = Boolean(sessionLock && sessionLock.noteId === note.id);
   const isLockedView = isEncryptedNote && !isUnlocked;
-  const isHtmlDoc = !isLockedView && isHtmlDocument(content);
+  const isHtmlDoc = !isLockedView && isHtmlDocument(activeContent);
   const encryptedHint = isEncryptedNote ? getEncryptedHint(note.content) : null;
   const coverClass = getCoverClass(note.coverColor);
   const selectedTagIds = new Set(note.tags.map((t) => t.tagId));
@@ -813,24 +846,24 @@ export default function NoteEditorPane({
   return (
     <div className="flex-1 h-full flex flex-col bg-white dark:bg-[#0f1117] min-w-0">
       {/* Top Toolbar */}
-      <header className="h-12 px-4 flex items-center justify-between gap-2 border-b border-zinc-200/80 dark:border-zinc-800/80 shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
+      <header className="h-12 px-4 flex items-center justify-between gap-2 border-b border-zinc-200/80 dark:border-zinc-800/80 shrink-0 overflow-hidden">
+        <div className="flex items-center gap-2 min-w-0 overflow-hidden">
           {onBackMobile && (
             <button
               type="button"
               onClick={onBackMobile}
-              className="md:hidden p-1.5 -ml-1 rounded-md text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+              className="md:hidden p-1.5 -ml-1 rounded-md text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 shrink-0"
               title="Back to notes"
             >
               <ChevronLeftIcon size={16} />
             </button>
           )}
-          <span className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
+          <span className="hidden xl:inline text-xs text-zinc-500 dark:text-zinc-400 truncate">
             {note.folder ? `${note.folder.icon} ${note.folder.name}` : 'Unfiled'}
           </span>
-          <span className="text-zinc-300 dark:text-zinc-700">/</span>
+          <span className="hidden xl:inline text-zinc-300 dark:text-zinc-700 shrink-0">/</span>
           <span
-            className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full ${
+            className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full shrink-0 whitespace-nowrap ${
               saveState === 'saving'
                 ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400'
                 : saveState === 'dirty'
@@ -851,7 +884,7 @@ export default function NoteEditorPane({
               type="button"
               onClick={() => void flushPendingSave()}
               title="Save now (⌘S)"
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-medium"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-medium shrink-0"
             >
               <SaveIcon size={11} />
               <span>Save</span>
@@ -860,7 +893,9 @@ export default function NoteEditorPane({
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
-          <PomodoroWidget />
+          <div className="hidden xl:flex shrink-0">
+            <PomodoroWidget />
+          </div>
 
           {/* Typography & Comfort Toggles */}
           <div className="relative">
@@ -1247,7 +1282,14 @@ export default function NoteEditorPane({
 
               <button
                 type="button"
-                onClick={() => exportNoteAsMarkdown({ ...note, title, content, checklistItems })}
+                onClick={() =>
+                  exportNoteAsMarkdown({
+                    ...note,
+                    title: activeTitle,
+                    content: activeContent,
+                    checklistItems: activeChecklist,
+                  })
+                }
                 title="Export as Markdown (.md)"
                 className="p-1.5 rounded-md text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
               >
@@ -1262,13 +1304,13 @@ export default function NoteEditorPane({
                     return;
                   }
                   exportNoteToPdf({
-                    title: title || note.title,
+                    title: activeTitle || note.title,
                     icon: note.icon,
-                    content,
+                    content: activeContent,
                     folderName: note.folder?.name ?? null,
                     noteDate: note.noteDate,
                     tags: note.tags.map((nt) => nt.tag.name),
-                    checklistItems,
+                    checklistItems: activeChecklist,
                     font: editorFont,
                     fontSize: editorFontSize,
                     lineHeight: editorLineHeight,
@@ -1438,7 +1480,7 @@ export default function NoteEditorPane({
           <div className="flex-1 min-w-0">
             <input
               type="text"
-              value={title}
+              value={activeTitle}
               disabled={isReadOnly}
               onChange={(e) => handleTitleChange(e.target.value)}
               placeholder="Untitled Note"
@@ -1903,8 +1945,8 @@ export default function NoteEditorPane({
           </div>
         ) : isHtmlDoc ? (
           <HtmlDocumentViewer
-            title={title || note.title}
-            rawHtml={extractRawHtml(content)}
+            title={activeTitle || note.title}
+            rawHtml={extractRawHtml(activeContent)}
             readOnly={isReadOnly}
             onUpdateRawHtml={(nextRaw) =>
               handleContentChange(wrapHtmlDocument(nextRaw))
@@ -1916,7 +1958,7 @@ export default function NoteEditorPane({
         ) : !isReadOnly && editorMode === 'visual' ? (
           <VisualBlockEditor
             key={`${note.id}-visual-${visualSyncTick}`}
-            initialMarkdown={content}
+            initialMarkdown={activeContent}
             readOnly={isReadOnly}
             spellCheck={spellCheckEnabled}
             fontClass={
@@ -1952,7 +1994,7 @@ export default function NoteEditorPane({
               <div className="w-full lg:w-1/2 border-r border-zinc-200/70 dark:border-zinc-800/70 h-full flex flex-col relative">
                 <textarea
                   ref={textareaRef}
-                  value={content}
+                  value={activeContent}
                   disabled={isReadOnly}
                   spellCheck={spellCheckEnabled}
                   onChange={(e) =>
@@ -2021,7 +2063,7 @@ export default function NoteEditorPane({
                 }`}
               >
                 <MarkdownPreview
-                  content={content}
+                  content={activeContent}
                   onToggleTask={isReadOnly ? undefined : handleToggleMarkdownTask}
                   onOpenWikiLink={onOpenOrCreateWikiLink}
                 />
@@ -2033,7 +2075,7 @@ export default function NoteEditorPane({
 
       {/* Checklist Panel */}
       <ChecklistPanel
-        items={checklistItems}
+        items={activeChecklist}
         disabled={isReadOnly}
         onChange={handleChecklistChange}
       />
@@ -2041,7 +2083,7 @@ export default function NoteEditorPane({
       {/* Backlinks & Outgoing Wiki-Links */}
       <BacklinksPanel
         currentNote={note}
-        content={content}
+        content={activeContent}
         allNotes={allNotes}
         onOpenOrCreateWikiLink={onOpenOrCreateWikiLink}
       />

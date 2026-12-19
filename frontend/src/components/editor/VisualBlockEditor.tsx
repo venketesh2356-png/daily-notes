@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import toast from 'react-hot-toast';
 import {
@@ -197,11 +197,22 @@ export default function VisualBlockEditor({
   const [imageDraftUrls, setImageDraftUrls] = useState<Record<string, string>>({});
 
   const inputRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
+  const blocksRef = useRef<EditorBlock[]>(blocks);
+
+  useEffect(() => {
+    blocksRef.current = blocks;
+  }, [blocks]);
 
   const commitBlocks = (next: EditorBlock[]) => {
     const safe = next.length > 0 ? next : [createBlock('paragraph')];
+    blocksRef.current = safe;
     setBlocks(safe);
     onChangeMarkdown(blocksToMarkdown(safe));
+  };
+
+  const commitBlocksFrom = (updater: (prev: EditorBlock[]) => EditorBlock[]) => {
+    const next = updater(blocksRef.current);
+    commitBlocks(next);
   };
 
   const focusBlock = (id: string, toEnd = true) => {
@@ -217,7 +228,9 @@ export default function VisualBlockEditor({
   };
 
   const updateBlock = (id: string, patch: Partial<EditorBlock>) => {
-    commitBlocks(blocks.map((b) => (b.id === id ? { ...b, ...patch } : b)));
+    commitBlocksFrom((prev) =>
+      prev.map((b) => (b.id === id ? { ...b, ...patch } : b))
+    );
   };
 
   const insertBlockAfter = (
@@ -1001,6 +1014,7 @@ export default function VisualBlockEditor({
                                     url: publicUrl,
                                     text: file.name.replace(/\.[^.]+$/, '') || 'image',
                                   });
+                                  window.setTimeout(() => onManualSave?.(), 50);
                                   toast.success('Image uploaded');
                                 } catch (err: unknown) {
                                   const msg =
