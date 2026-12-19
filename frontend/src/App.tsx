@@ -32,6 +32,7 @@ import TemplateGalleryModal from './components/workspace/TemplateGalleryModal';
 import VaultView from './components/workspace/VaultView';
 import WorkToolkitView from './components/workspace/WorkToolkitView';
 import { MinimizeIcon, WifiOffIcon } from './components/ui/Icons';
+import { ToolGuideModal } from './components/ui/ToolGuide';
 import { useOfflineAndPwa } from './hooks/useOfflineAndPwa';
 import { useReminderPoller } from './hooks/useReminderPoller';
 import Login from './pages/Login';
@@ -1112,6 +1113,8 @@ export default function App() {
         onOpenAppearance={() => setAppearanceOpen(true)}
         onOpenCommandPalette={() => setCommandPaletteOpen(true)}
       />
+
+      <ToolGuideModal onStartTour={handleStartTour} />
 
       <TemplateGalleryModal
         open={templateGalleryOpen}

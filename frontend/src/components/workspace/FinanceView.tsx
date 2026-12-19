@@ -1,6 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import toast from 'react-hot-toast';
 import { useCloudModule } from '../../hooks/useCloudModule';
+import { ToolGuideButton } from '../ui/ToolGuide';
 import {
   DEFAULT_EXPENSES,
   getTodayDateKey,
@@ -519,6 +520,15 @@ export default function FinanceView({ onSaveToNote }: FinanceViewProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <ToolGuideButton
+            guideId={
+              subTab === 'ledger'
+                ? 'finance-ledger'
+                : subTab === 'subscriptions'
+                  ? 'finance-subscriptions'
+                  : 'finance-budgets'
+            }
+          />
           {/* Month Switcher */}
           <div className="inline-flex items-center rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0f1117]">
             <button

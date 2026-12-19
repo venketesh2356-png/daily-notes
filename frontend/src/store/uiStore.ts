@@ -12,6 +12,7 @@ import type {
   SurfaceTheme,
   ThemeMode,
 } from '../types';
+import type { ToolGuideId } from '../utils/toolGuides';
 
 const THEME_KEY = 'daily-notes-theme';
 const ACCENT_KEY = 'daily-notes-accent';
@@ -168,6 +169,7 @@ interface UIState {
   sortBy: SortOption;
   editorMode: EditorMode;
   commandPaletteOpen: boolean;
+  activeToolGuideId: ToolGuideId | 'catalog' | null;
 
   // Interactive comfort & productivity toggles
   editorFont: EditorFont;
@@ -200,6 +202,8 @@ interface UIState {
   setSortBy: (sort: SortOption) => void;
   setEditorMode: (mode: EditorMode) => void;
   setCommandPaletteOpen: (open: boolean) => void;
+  openToolGuide: (id: ToolGuideId | 'catalog') => void;
+  closeToolGuide: () => void;
 
   setEditorFont: (font: EditorFont) => void;
   setEditorFontSize: (size: EditorFontSize) => void;
@@ -240,6 +244,7 @@ export const useUIStore = create<UIState>((set) => ({
   sortBy: getInitialSort(),
   editorMode: getInitialEditorMode(),
   commandPaletteOpen: false,
+  activeToolGuideId: null,
 
   editorFont: getInitialFont(),
   editorFontSize: getInitialFontSize(),
@@ -313,6 +318,10 @@ export const useUIStore = create<UIState>((set) => ({
   },
 
   setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
+
+  openToolGuide: (activeToolGuideId) => set({ activeToolGuideId }),
+
+  closeToolGuide: () => set({ activeToolGuideId: null }),
 
   setEditorFont: (editorFont) => {
     safeSet(FONT_KEY, editorFont);

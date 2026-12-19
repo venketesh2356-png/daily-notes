@@ -39,6 +39,7 @@ import PomodoroWidget from '../workspace/PomodoroWidget';
 import LockNoteModal from '../workspace/LockNoteModal';
 import ShareNoteModal from '../workspace/ShareNoteModal';
 import ToggleSwitch from '../ui/ToggleSwitch';
+import { ToolGuideButton } from '../ui/ToolGuide';
 import {
   VoiceDictationControl,
   VoiceInterimBanner,
@@ -879,6 +880,10 @@ export default function NoteEditorPane({
                 : 'Unsaved'
               : 'Saved'}
           </span>
+          <ToolGuideButton
+            guideId={isHtmlDoc ? 'html-files' : 'notes-editor'}
+            compact
+          />
           {!autoSaveEnabled && saveState === 'dirty' && !isReadOnly && (
             <button
               type="button"

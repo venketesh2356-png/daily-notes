@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { useUIStore } from '../../store/uiStore';
 import { useCloudModule } from '../../hooks/useCloudModule';
+import { ToolGuideButton } from '../ui/ToolGuide';
 import {
   DEFAULT_HABITS,
   DEFAULT_KANBAN_TASKS,
@@ -319,7 +320,17 @@ export default function TaskBoardView({ onSaveToNote }: TaskBoardViewProps) {
           </span>
         </div>
 
-        <div className="flex items-center gap-1 p-1 rounded-xl bg-zinc-100 dark:bg-zinc-800/70 text-xs">
+        <div className="flex items-center gap-2">
+          <ToolGuideButton
+            guideId={
+              subTab === 'kanban'
+                ? 'board-kanban'
+                : subTab === 'habits'
+                  ? 'board-habits'
+                  : 'board-timeblocks'
+            }
+          />
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-zinc-100 dark:bg-zinc-800/70 text-xs">
           <button
             type="button"
             onClick={() => setSubTab('kanban')}
@@ -353,6 +364,7 @@ export default function TaskBoardView({ onSaveToNote }: TaskBoardViewProps) {
           >
             Time-Blocks
           </button>
+        </div>
         </div>
       </header>
 

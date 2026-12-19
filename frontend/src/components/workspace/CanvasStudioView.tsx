@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { useUIStore } from '../../store/uiStore';
 import { useCloudModule } from '../../hooks/useCloudModule';
+import { ToolGuideButton } from '../ui/ToolGuide';
 import { wrapHtmlDocument } from '../../utils/htmlImport';
 import {
   DownloadIcon,
@@ -403,6 +404,7 @@ export default function CanvasStudioView({ onSaveToNote }: CanvasStudioViewProps
         </div>
 
         <div className="flex items-center gap-1.5">
+          <ToolGuideButton guideId="canvas" />
           <button
             type="button"
             onClick={handleDownloadPng}

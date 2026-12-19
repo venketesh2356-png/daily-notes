@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { notesApi } from '../../api/notes';
 import { useUIStore } from '../../store/uiStore';
+import { ToolGuideButton } from '../ui/ToolGuide';
 import type { Note } from '../../types';
 import { formatRelativeTime, stripMarkdown } from '../../utils/templates';
 import {
@@ -126,6 +127,7 @@ export default function CalendarView({
         </div>
 
         <div className="flex items-center gap-1.5">
+          <ToolGuideButton guideId="calendar" />
           <button
             type="button"
             onClick={goPrevMonth}

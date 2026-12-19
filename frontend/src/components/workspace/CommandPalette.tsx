@@ -8,6 +8,7 @@ import {
   ArchiveIcon,
   BarChartIcon,
   BookmarkIcon,
+  BookOpenIcon,
   CalendarIcon,
   CloudIcon,
   CompassIcon,
@@ -83,6 +84,7 @@ function CommandPaletteDialog({
     toggleAutoSave,
     listLayout,
     toggleListLayout,
+    openToolGuide,
   } = useUIStore();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -172,6 +174,14 @@ function CommandPaletteDialog({
             },
           ]
         : []),
+      {
+        id: 'act-all-tools-guide',
+        section: 'Actions',
+        label: 'Browse All-Tools Guide & Examples (31 Guides)',
+        hint: 'Help',
+        icon: <BookOpenIcon size={14} />,
+        onSelect: () => openToolGuide('catalog'),
+      },
       {
         id: 'act-toggle-zen',
         section: 'Actions',
@@ -398,6 +408,7 @@ function CommandPaletteDialog({
     toggleZenMode,
     toggleAutoSave,
     toggleListLayout,
+    openToolGuide,
   ]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {

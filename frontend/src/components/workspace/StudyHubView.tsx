@@ -20,6 +20,7 @@ import {
   scheduleFlashcard,
   updateStudyStreak,
 } from '../../utils/studyEngine';
+import { ToolGuideButton } from '../ui/ToolGuide';
 import {
   BookmarkIcon,
   BookOpenIcon,
@@ -518,7 +519,11 @@ export default function StudyHubView({ notes, onSaveToNote }: StudyHubViewProps)
           </div>
         </div>
 
-        <div className="flex items-center gap-1 p-1 rounded-xl bg-zinc-100 dark:bg-[#0f1117] border border-zinc-200/70 dark:border-zinc-800 text-xs">
+        <div className="flex items-center gap-2">
+          <ToolGuideButton
+            guideId={tab === 'flashcards' ? 'study-flashcards' : 'study-readlater'}
+          />
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-zinc-100 dark:bg-[#0f1117] border border-zinc-200/70 dark:border-zinc-800 text-xs">
           <button
             type="button"
             onClick={() => setTab('flashcards')}
@@ -553,6 +558,7 @@ export default function StudyHubView({ notes, onSaveToNote }: StudyHubViewProps)
               </span>
             )}
           </button>
+        </div>
         </div>
       </header>
 

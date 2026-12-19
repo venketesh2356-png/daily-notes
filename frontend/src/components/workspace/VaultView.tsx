@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { useUIStore } from '../../store/uiStore';
 import { useCloudModule } from '../../hooks/useCloudModule';
+import { ToolGuideButton } from '../ui/ToolGuide';
 import {
   DEFAULT_BOOKMARKS,
   DEFAULT_EXPENSES,
@@ -245,7 +246,17 @@ export default function VaultView({ onSaveToNote }: VaultViewProps) {
           </span>
         </div>
 
-        <div className="flex items-center gap-1 p-1 rounded-xl bg-zinc-100 dark:bg-zinc-800/70 text-xs">
+        <div className="flex items-center gap-2">
+          <ToolGuideButton
+            guideId={
+              subTab === 'bookmarks'
+                ? 'vault-bookmarks'
+                : subTab === 'snippets'
+                  ? 'vault-snippets'
+                  : 'vault-expenses'
+            }
+          />
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-zinc-100 dark:bg-zinc-800/70 text-xs">
           <button
             type="button"
             onClick={() => setSubTab('bookmarks')}
@@ -279,6 +290,7 @@ export default function VaultView({ onSaveToNote }: VaultViewProps) {
           >
             Expenses
           </button>
+        </div>
         </div>
       </header>
 

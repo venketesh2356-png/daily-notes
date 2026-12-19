@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { useUIStore } from '../../store/uiStore';
 import { ambientAudio, type AmbientAudioState, type AmbientChannel } from '../../utils/ambientAudio';
+import { ToolGuideButton } from '../ui/ToolGuide';
 import {
   computeLineDiff,
   contrastRatio,
@@ -249,6 +250,10 @@ export default function WorkToolkitView({ onSaveToNote }: WorkToolkitViewProps) 
             Work Toolkit (8-in-1 Utilities)
           </h1>
         </div>
+        <ToolGuideButton
+          guideId={`toolkit-${activeTool}`}
+          label="Tool Guide & Example"
+        />
       </header>
 
       {/* Tool Tabs */}

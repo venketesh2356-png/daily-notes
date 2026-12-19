@@ -4,6 +4,7 @@ import type { Folder, Note, SortOption, Tag } from '../../types';
 import { formatRelativeTime, stripMarkdown } from '../../utils/templates';
 import { isHtmlDocument } from '../../utils/htmlImport';
 import { isEncryptedContent } from '../../utils/noteCrypto';
+import { ToolGuideButton } from '../ui/ToolGuide';
 import {
   ArchiveIcon,
   BellIcon,
@@ -330,6 +331,10 @@ export default function NoteListPane({
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
+          <ToolGuideButton
+            guideId={activeView === 'html' ? 'html-files' : 'notes-editor'}
+            compact
+          />
           <button
             type="button"
             onClick={toggleListLayout}

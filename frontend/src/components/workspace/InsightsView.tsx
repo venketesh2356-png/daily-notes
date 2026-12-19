@@ -11,6 +11,7 @@ import {
   PanelLeftIcon,
 } from '../ui/Icons';
 import ToggleSwitch from '../ui/ToggleSwitch';
+import { ToolGuideButton } from '../ui/ToolGuide';
 
 interface InsightsViewProps {
   folders: Folder[];
@@ -187,12 +188,15 @@ export default function InsightsView({
           )}
         </div>
 
-        <div className="w-48">
-          <ToggleSwitch
-            checked={includeArchived}
-            onChange={() => setIncludeArchived((v) => !v)}
-            label="Include Archived"
-          />
+        <div className="flex items-center gap-2">
+          <ToolGuideButton guideId="insights" />
+          <div className="w-48">
+            <ToggleSwitch
+              checked={includeArchived}
+              onChange={() => setIncludeArchived((v) => !v)}
+              label="Include Archived"
+            />
+          </div>
         </div>
       </header>
 

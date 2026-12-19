@@ -9,6 +9,7 @@ import {
   type CloudFile,
 } from '../../api/files';
 import { formatByteSize } from '../../utils/htmlImport';
+import { ToolGuideButton } from '../ui/ToolGuide';
 import {
   CloudIcon,
   CopyIcon,
@@ -285,6 +286,7 @@ export default function FilesVaultView({ onSaveToNote }: FilesVaultViewProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <ToolGuideButton guideId="cloud-files" />
           <div className="relative">
             <SearchIcon
               size={13}

@@ -7,6 +7,7 @@ import {
   ArchiveIcon,
   BarChartIcon,
   BookmarkIcon,
+  BookOpenIcon,
   CalendarIcon,
   ChevronDownIcon,
   CloudIcon,
@@ -107,6 +108,7 @@ export default function Sidebar({
     activeTagId,
     setView,
     setCommandPaletteOpen,
+    openToolGuide,
   } = useUIStore();
 
   const [showTemplates, setShowTemplates] = useState(false);
@@ -661,6 +663,18 @@ export default function Sidebar({
             <span>Feature Tour</span>
           </button>
         )}
+
+        <button
+          type="button"
+          onClick={() => {
+            setMobileSidebarOpen(false);
+            openToolGuide('catalog');
+          }}
+          className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[13px] text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/50 dark:hover:bg-zinc-800/60 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors"
+        >
+          <BookOpenIcon size={14} />
+          <span>All-Tools Guide</span>
+        </button>
 
         <button
           type="button"

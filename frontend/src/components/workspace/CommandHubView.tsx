@@ -7,6 +7,7 @@ import {
   VoiceDictationControl,
   VoiceInterimBanner,
 } from '../ui/VoiceDictationControl';
+import { ToolGuideButton } from '../ui/ToolGuide';
 import type { Note, NoteStats, User } from '../../types';
 import {
   DEFAULT_HABITS,
@@ -245,6 +246,7 @@ export default function CommandHubView({
               ⌘K
             </kbd>
           </button>
+          <ToolGuideButton guideId="hub" />
           {onStartTour && (
             <button
               type="button"

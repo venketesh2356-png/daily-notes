@@ -4,6 +4,7 @@ import type { Folder, Note, Tag } from '../../types';
 import { isHtmlDocument } from '../../utils/htmlImport';
 import { isEncryptedContent } from '../../utils/noteCrypto';
 import { stripMarkdown } from '../../utils/templates';
+import { ToolGuideButton } from '../ui/ToolGuide';
 import {
   ColumnsIcon,
   FileTextIcon,
@@ -640,6 +641,8 @@ export default function KnowledgeGraphView({
         >
           <span>Hide Orphans</span>
         </button>
+
+        <ToolGuideButton guideId="knowledge-graph" />
       </header>
 
       {/* Main Graph Area + Inspector */}
