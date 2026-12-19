@@ -9,6 +9,7 @@ import {
   BarChartIcon,
   BookmarkIcon,
   CalendarIcon,
+  CloudIcon,
   FileTextIcon,
   GlobeIcon,
   GridIcon,
@@ -177,6 +178,13 @@ function CommandPaletteDialog({
         label: 'Go to HTML Files',
         icon: <GlobeIcon size={14} />,
         onSelect: () => setView('html'),
+      },
+      {
+        id: 'nav-files',
+        section: 'Navigate',
+        label: 'Go to Cloud Files & PDFs',
+        icon: <CloudIcon size={14} />,
+        onSelect: () => setView('files'),
       },
       {
         id: 'nav-favorites',

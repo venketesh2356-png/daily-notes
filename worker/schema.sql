@@ -140,3 +140,16 @@ CREATE TABLE IF NOT EXISTS "NoteShare" (
 
 CREATE UNIQUE INDEX IF NOT EXISTS "NoteShare_token_idx" ON "NoteShare"("token");
 CREATE INDEX IF NOT EXISTS "NoteShare_userId_idx" ON "NoteShare"("userId");
+
+CREATE TABLE IF NOT EXISTS "UserFile" (
+  "id" INTEGER PRIMARY KEY AUTOINCREMENT,
+  "userId" INTEGER NOT NULL REFERENCES "User"("id") ON DELETE CASCADE,
+  "r2Key" TEXT NOT NULL UNIQUE,
+  "name" TEXT NOT NULL,
+  "category" TEXT NOT NULL DEFAULT 'general',
+  "contentType" TEXT NOT NULL,
+  "sizeBytes" INTEGER NOT NULL,
+  "createdAt" TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS "UserFile_userId_idx" ON "UserFile"("userId", "createdAt" DESC);

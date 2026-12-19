@@ -9,6 +9,7 @@ import {
   BookmarkIcon,
   CalendarIcon,
   ChevronDownIcon,
+  CloudIcon,
   FileTextIcon,
   GlobeIcon,
   HomeIcon,
@@ -280,6 +281,7 @@ export default function Sidebar({
           {renderPrimaryNav('today', 'Today', <SparklesIcon size={14} />, stats?.today)}
           {renderPrimaryNav('all', 'All Notes', <FileTextIcon size={14} />, stats?.all)}
           {renderPrimaryNav('html', 'HTML Files', <GlobeIcon size={14} />, stats?.html)}
+          {renderPrimaryNav('files', 'Cloud Files', <CloudIcon size={14} />)}
           {renderPrimaryNav('favorites', 'Favorites', <StarIcon size={14} />, stats?.favorites)}
         </div>
 

@@ -12,6 +12,7 @@ import CalendarView from './components/workspace/CalendarView';
 import CanvasStudioView from './components/workspace/CanvasStudioView';
 import CommandHubView from './components/workspace/CommandHubView';
 import CommandPalette from './components/workspace/CommandPalette';
+import FilesVaultView from './components/workspace/FilesVaultView';
 import ImportHtmlModal from './components/workspace/ImportHtmlModal';
 import InsightsView from './components/workspace/InsightsView';
 import MobileBottomNav from './components/workspace/MobileBottomNav';
@@ -151,6 +152,7 @@ export default function App() {
 
   const isOsFullView =
     activeView === 'hub' ||
+    activeView === 'files' ||
     activeView === 'board' ||
     activeView === 'canvas' ||
     activeView === 'vault' ||
@@ -589,6 +591,8 @@ export default function App() {
           onLogout={handleLogout}
           onSaveToNote={handleSaveToolToNote}
         />
+      ) : activeView === 'files' && !zenMode ? (
+        <FilesVaultView onSaveToNote={handleSaveToolToNote} />
       ) : activeView === 'board' && !zenMode ? (
         <TaskBoardView onSaveToNote={handleSaveToolToNote} />
       ) : activeView === 'canvas' && !zenMode ? (

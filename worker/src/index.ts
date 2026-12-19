@@ -44,6 +44,93 @@ const ALLOWED_MIME_TYPES = [
   "image/gif",
   "application/pdf",
 ];
+const INLINE_VIEW_MIME_TYPES = ALLOWED_MIME_TYPES;
+const ALLOWED_CLOUD_FILE_MIME_TYPES = [
+  ...INLINE_VIEW_MIME_TYPES,
+  "text/plain",
+  "text/csv",
+  "text/markdown",
+  "application/json",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.ms-excel",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-powerpoint",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  "application/zip",
+];
+
+const EXT_TO_MIME: Record<string, string> = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  gif: "image/gif",
+  pdf: "application/pdf",
+  txt: "text/plain",
+  csv: "text/csv",
+  md: "text/markdown",
+  markdown: "text/markdown",
+  json: "application/json",
+  doc: "application/msword",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xls: "application/vnd.ms-excel",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ppt: "application/vnd.ms-powerpoint",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  zip: "application/zip",
+};
+
+function resolveCloudFileMime(
+  rawContentType: string,
+  filename: string
+): string | null {
+  const normalized = rawContentType.split(";")[0].trim().toLowerCase();
+  if (normalized === "image/jpg") return "image/jpeg";
+  if (normalized && ALLOWED_CLOUD_FILE_MIME_TYPES.includes(normalized)) {
+    return normalized;
+  }
+  if (!normalized || normalized === "application/octet-stream") {
+    const ext = filename.split(".").pop()?.toLowerCase() || "";
+    const mapped = EXT_TO_MIME[ext];
+    if (mapped) return mapped;
+  }
+  return null;
+}
+
+function sanitizeCategory(raw: unknown): string {
+  if (typeof raw !== "string") return "general";
+  const cleaned = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 32);
+  return cleaned || "general";
+}
+
+interface UserFileRow {
+  id: number;
+  userId: number;
+  r2Key: string;
+  name: string;
+  category: string;
+  contentType: string;
+  sizeBytes: number;
+  createdAt: string;
+}
+
+function formatUserFile(row: UserFileRow, origin: string) {
+  return {
+    id: row.id,
+    name: row.name,
+    category: row.category,
+    contentType: row.contentType,
+    sizeBytes: Number(row.sizeBytes ?? 0),
+    createdAt: row.createdAt,
+    publicUrl: `${origin}/api/uploads/file/${row.r2Key.slice("uploads/".length)}`,
+  };
+}
 
 function getJwtSecret(env: WorkerEnv): string {
   const secret = env.JWT_SECRET?.trim();
@@ -503,8 +590,10 @@ export default {
           .split(";")[0]
           .trim()
           .toLowerCase();
-        const isAllowedMime = ALLOWED_MIME_TYPES.includes(rawMime);
-        const contentType = isAllowedMime ? rawMime : "application/octet-stream";
+        const forceDownload = url.searchParams.get("download") === "1";
+        const isInlineAllowed = INLINE_VIEW_MIME_TYPES.includes(rawMime);
+        const isKnownAllowed = ALLOWED_CLOUD_FILE_MIME_TYPES.includes(rawMime);
+        const contentType = isKnownAllowed ? rawMime : "application/octet-stream";
 
         const headers: Record<string, string> = {
           "Content-Type": contentType,
@@ -516,8 +605,10 @@ export default {
         if (obj.httpEtag) {
           headers["ETag"] = obj.httpEtag;
         }
-        if (!isAllowedMime) {
-          headers["Content-Disposition"] = "attachment";
+        if (forceDownload || !isInlineAllowed) {
+          const safeDownloadName = fname.replace(/^\d+-[a-f0-9]+-/, "") || fname;
+          headers["Content-Disposition"] =
+            `attachment; filename="${safeDownloadName.replace(/"/g, "")}"`;
         }
 
         return new Response(obj.body, { status: 200, headers });
@@ -1510,12 +1601,17 @@ export default {
         });
 
         const now = new Date().toISOString();
-        await env.DB.prepare(
-          `INSERT INTO "R2Object" ("key", "userId", "noteId", "kind", "sizeBytes", "contentType", "createdAt")
-           VALUES (?, ?, NULL, 'upload', ?, ?, ?)`
-        )
-          .bind(key, userId, buf.byteLength, contentType, now)
-          .run();
+        const displayName = decodedName.trim().slice(0, 160) || safeName;
+        await env.DB.batch([
+          env.DB.prepare(
+            `INSERT INTO "R2Object" ("key", "userId", "noteId", "kind", "sizeBytes", "contentType", "createdAt")
+             VALUES (?, ?, NULL, 'upload', ?, ?, ?)`
+          ).bind(key, userId, buf.byteLength, contentType, now),
+          env.DB.prepare(
+            `INSERT INTO "UserFile" ("userId", "r2Key", "name", "category", "contentType", "sizeBytes", "createdAt")
+             VALUES (?, ?, ?, 'note-media', ?, ?, ?)`
+          ).bind(userId, key, displayName, contentType, buf.byteLength, now),
+        ]);
 
         const publicUrl = `${url.origin}/api/uploads/file/${key.slice("uploads/".length)}`;
         return json(
@@ -1523,6 +1619,223 @@ export default {
           201,
           cors
         );
+      }
+
+      // Cloud Files Vault (R2-backed documents, PDFs, images, spreadsheets, archives)
+      if (path === "/api/files" && method === "GET") {
+        const categoryFilter = url.searchParams.get("category")?.trim().toLowerCase();
+        const searchFilter = url.searchParams.get("search")?.trim().toLowerCase();
+
+        const conditions: string[] = [`"userId" = ?`];
+        const binds: unknown[] = [userId];
+
+        if (categoryFilter && categoryFilter !== "all") {
+          conditions.push(`"category" = ?`);
+          binds.push(sanitizeCategory(categoryFilter));
+        }
+        if (searchFilter) {
+          conditions.push(`LOWER("name") LIKE ?`);
+          binds.push(`%${searchFilter}%`);
+        }
+
+        const [rowsRes, statsRow] = await Promise.all([
+          env.DB.prepare(
+            `SELECT * FROM "UserFile"
+             WHERE ${conditions.join(" AND ")}
+             ORDER BY "createdAt" DESC`
+          )
+            .bind(...binds)
+            .all<UserFileRow>(),
+          env.DB.prepare(
+            `SELECT COUNT(*) AS "totalCount", COALESCE(SUM("sizeBytes"), 0) AS "totalBytes"
+             FROM "UserFile" WHERE "userId" = ?`
+          )
+            .bind(userId)
+            .first<{ totalCount: number | null; totalBytes: number | null }>(),
+        ]);
+
+        return json(
+          {
+            files: rowsRes.results.map((r) => formatUserFile(r, url.origin)),
+            totalCount: Number(statsRow?.totalCount ?? 0),
+            totalBytes: Number(statsRow?.totalBytes ?? 0),
+          },
+          200,
+          cors
+        );
+      }
+
+      if (path === "/api/files/upload" && method === "POST") {
+        if (!env.STORAGE) {
+          return json(
+            {
+              error:
+                "Cloud storage (Cloudflare R2) is not enabled on this Worker yet.",
+            },
+            503,
+            cors
+          );
+        }
+
+        const rawHeaderName = request.headers.get("X-Filename") || "file";
+        let decodedName = rawHeaderName;
+        try {
+          decodedName = decodeURIComponent(rawHeaderName);
+        } catch {
+          decodedName = rawHeaderName;
+        }
+        const safeName = sanitizeFilename(decodedName);
+        const displayName = decodedName.trim().slice(0, 160) || safeName;
+        const category = sanitizeCategory(request.headers.get("X-Category"));
+
+        const contentType = resolveCloudFileMime(
+          request.headers.get("Content-Type") || "",
+          decodedName
+        );
+        if (!contentType) {
+          return json(
+            {
+              error:
+                "Unsupported file type. Allowed: images, PDF, TXT, MD, CSV, JSON, DOC/DOCX, XLS/XLSX, PPT/PPTX, ZIP.",
+            },
+            400,
+            cors
+          );
+        }
+
+        const contentLengthHeader = request.headers.get("Content-Length");
+        if (contentLengthHeader) {
+          const parsedLen = parseInt(contentLengthHeader, 10);
+          if (Number.isFinite(parsedLen) && parsedLen > MAX_FILE_SIZE_BYTES) {
+            return json({ error: "File size exceeds 10 MB limit" }, 413, cors);
+          }
+        }
+
+        const buf = await request.arrayBuffer();
+        if (buf.byteLength === 0) {
+          return json({ error: "Uploaded file is empty" }, 400, cors);
+        }
+        if (buf.byteLength > MAX_FILE_SIZE_BYTES) {
+          return json({ error: "File size exceeds 10 MB limit" }, 413, cors);
+        }
+
+        const globalBytes = await getGlobalR2Bytes(env.DB);
+        if (globalBytes + buf.byteLength > GLOBAL_R2_CAP_BYTES) {
+          return json(
+            {
+              error:
+                "Global cloud storage safety cap (9 GB free-tier limit) reached. Delete old files to free space.",
+            },
+            507,
+            cors
+          );
+        }
+
+        if (!isAdmin) {
+          const usage = await getUserUsage(env.DB, userId, false);
+          if (usage.usedBytes + buf.byteLength > MAX_USER_STORAGE_BYTES) {
+            return json(
+              {
+                error:
+                  "Storage quota exceeded (50 MB free limit). Delete large files or empty Trash to free space.",
+              },
+              413,
+              cors
+            );
+          }
+        }
+
+        const key = `uploads/${userId}/${Date.now()}-${randomHex(6)}-${safeName}`;
+        await env.STORAGE.put(key, buf, {
+          httpMetadata: { contentType },
+        });
+
+        const now = new Date().toISOString();
+        const [, insertRes] = await env.DB.batch([
+          env.DB.prepare(
+            `INSERT INTO "R2Object" ("key", "userId", "noteId", "kind", "sizeBytes", "contentType", "createdAt")
+             VALUES (?, ?, NULL, 'upload', ?, ?, ?)`
+          ).bind(key, userId, buf.byteLength, contentType, now),
+          env.DB.prepare(
+            `INSERT INTO "UserFile" ("userId", "r2Key", "name", "category", "contentType", "sizeBytes", "createdAt")
+             VALUES (?, ?, ?, ?, ?, ?, ?)`
+          ).bind(userId, key, displayName, category, contentType, buf.byteLength, now),
+        ]);
+
+        const createdId = Number(insertRes.meta.last_row_id);
+        return json(
+          formatUserFile(
+            {
+              id: createdId,
+              userId,
+              r2Key: key,
+              name: displayName,
+              category,
+              contentType,
+              sizeBytes: buf.byteLength,
+              createdAt: now,
+            },
+            url.origin
+          ),
+          201,
+          cors
+        );
+      }
+
+      const fileIdMatch = /^\/api\/files\/(\d+)$/.exec(path);
+      if (fileIdMatch) {
+        const fileId = parseInt(fileIdMatch[1], 10);
+        const existing = await env.DB.prepare(
+          `SELECT * FROM "UserFile" WHERE "id" = ? AND "userId" = ?`
+        )
+          .bind(fileId, userId)
+          .first<UserFileRow>();
+        if (!existing) {
+          return json({ error: "File not found" }, 404, cors);
+        }
+
+        if (method === "PATCH") {
+          const body = await parseJsonBody<{
+            name?: string;
+            category?: string;
+          }>(request);
+          const nextName =
+            typeof body.name === "string" && body.name.trim()
+              ? body.name.trim().slice(0, 160)
+              : existing.name;
+          const nextCategory =
+            body.category !== undefined
+              ? sanitizeCategory(body.category)
+              : existing.category;
+
+          await env.DB.prepare(
+            `UPDATE "UserFile" SET "name" = ?, "category" = ? WHERE "id" = ? AND "userId" = ?`
+          )
+            .bind(nextName, nextCategory, fileId, userId)
+            .run();
+
+          return json(
+            formatUserFile(
+              { ...existing, name: nextName, category: nextCategory },
+              url.origin
+            ),
+            200,
+            cors
+          );
+        }
+
+        if (method === "DELETE") {
+          await env.DB.batch([
+            env.DB.prepare(
+              `DELETE FROM "UserFile" WHERE "id" = ? AND "userId" = ?`
+            ).bind(fileId, userId),
+            env.DB.prepare(
+              `DELETE FROM "R2Object" WHERE "key" = ? AND "userId" = ?`
+            ).bind(existing.r2Key, userId),
+          ]);
+          await deleteR2Keys(env.STORAGE, [existing.r2Key]);
+          return json({ deleted: true }, 200, cors);
+        }
       }
 
       if (path === "/api/uploads/presign" && method === "POST") {

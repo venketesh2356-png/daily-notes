@@ -91,6 +91,7 @@ export type NavView =
   | 'today'
   | 'all'
   | 'html'
+  | 'files'
   | 'favorites'
   | 'folder'
   | 'tag'
