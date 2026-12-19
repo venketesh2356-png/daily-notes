@@ -136,6 +136,78 @@ async function checkRateLimit(
   return { allowed: true, retryAfterSec: 0 };
 }
 
+interface ShareRow {
+  id: number;
+  noteId: number;
+  userId: number;
+  token: string;
+  passwordHash: string | null;
+  expiresAt: string | null;
+  viewCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+async function loadPublicSharedNote(
+  db: D1Database,
+  storage: R2Bucket | undefined,
+  noteId: number
+) {
+  const row = await db
+    .prepare(
+      `SELECT "id", "title", "content", "noteDate", "updatedAt", "icon", "coverColor"
+       FROM "Note" WHERE "id" = ? AND "isTrashed" = 0`
+    )
+    .bind(noteId)
+    .first<{
+      id: number;
+      title: string;
+      content: string;
+      noteDate: string;
+      updatedAt: string;
+      icon: string | null;
+      coverColor: string | null;
+    }>();
+  if (!row) return null;
+
+  const [fullContent, tagsRes, checklistRes] = await Promise.all([
+    reassembleNoteContent(db, storage, row.id, row.content),
+    db
+      .prepare(
+        `SELECT t."name", t."color"
+         FROM "NoteTag" nt
+         JOIN "Tag" t ON t."id" = nt."tagId"
+         WHERE nt."noteId" = ?
+         ORDER BY t."name" ASC`
+      )
+      .bind(row.id)
+      .all<{ name: string; color: string }>(),
+    db
+      .prepare(
+        `SELECT "text", "completed"
+         FROM "ChecklistItem"
+         WHERE "noteId" = ?
+         ORDER BY "position" ASC, "id" ASC`
+      )
+      .bind(row.id)
+      .all<{ text: string; completed: number }>(),
+  ]);
+
+  return {
+    title: row.title,
+    content: fullContent,
+    noteDate: row.noteDate,
+    updatedAt: row.updatedAt,
+    icon: row.icon,
+    coverColor: row.coverColor,
+    tags: tagsRes.results.map((t) => ({ name: t.name, color: t.color })),
+    checklistItems: checklistRes.results.map((c) => ({
+      text: c.text,
+      completed: Boolean(c.completed),
+    })),
+  };
+}
+
 export default {
   async fetch(
     request: Request,
@@ -451,6 +523,150 @@ export default {
         return new Response(obj.body, { status: 200, headers });
       }
 
+      // Public read-only shared notes & HTML documents
+      const publicShareMatch = /^\/api\/public\/share\/([a-f0-9]{16,48})$/.exec(path);
+      if (publicShareMatch && method === "GET") {
+        const token = publicShareMatch[1];
+        const share = await env.DB.prepare(
+          `SELECT s."id", s."noteId", s."token", s."passwordHash", s."expiresAt", s."viewCount", s."createdAt",
+                  n."title", n."icon"
+           FROM "NoteShare" s
+           INNER JOIN "Note" n ON n."id" = s."noteId"
+           WHERE s."token" = ? AND n."isTrashed" = 0`
+        )
+          .bind(token)
+          .first<{
+            id: number;
+            noteId: number;
+            token: string;
+            passwordHash: string | null;
+            expiresAt: string | null;
+            viewCount: number;
+            createdAt: string;
+            title: string;
+            icon: string | null;
+          }>();
+
+        if (!share) {
+          return json({ error: "Shared link not found or revoked" }, 404, cors);
+        }
+        if (share.expiresAt && new Date(share.expiresAt).getTime() <= Date.now()) {
+          return json({ error: "This shared link has expired" }, 410, cors);
+        }
+        if (share.passwordHash) {
+          return json(
+            {
+              requiresPassword: true,
+              title: share.title,
+              icon: share.icon,
+              expiresAt: share.expiresAt,
+            },
+            200,
+            cors
+          );
+        }
+
+        const note = await loadPublicSharedNote(env.DB, env.STORAGE, share.noteId);
+        if (!note) {
+          return json({ error: "Shared note is no longer available" }, 404, cors);
+        }
+
+        await env.DB.prepare(
+          `UPDATE "NoteShare" SET "viewCount" = "viewCount" + 1 WHERE "id" = ?`
+        )
+          .bind(share.id)
+          .run();
+
+        return json(
+          {
+            requiresPassword: false,
+            note,
+            share: {
+              expiresAt: share.expiresAt,
+              viewCount: Number(share.viewCount ?? 0) + 1,
+              createdAt: share.createdAt,
+            },
+          },
+          200,
+          cors
+        );
+      }
+
+      const publicShareUnlockMatch =
+        /^\/api\/public\/share\/([a-f0-9]{16,48})\/unlock$/.exec(path);
+      if (publicShareUnlockMatch && method === "POST") {
+        const token = publicShareUnlockMatch[1];
+        const rl = await checkRateLimit(
+          env.DB,
+          `share-unlock:${getClientIp(request)}:${token}`,
+          10,
+          15 * 60 * 1000
+        );
+        if (!rl.allowed) {
+          return json(
+            { error: "Too many password attempts. Please wait a few minutes." },
+            429,
+            { ...cors, "Retry-After": String(rl.retryAfterSec) }
+          );
+        }
+
+        const share = await env.DB.prepare(
+          `SELECT s."id", s."noteId", s."passwordHash", s."expiresAt", s."viewCount", s."createdAt"
+           FROM "NoteShare" s
+           INNER JOIN "Note" n ON n."id" = s."noteId"
+           WHERE s."token" = ? AND n."isTrashed" = 0`
+        )
+          .bind(token)
+          .first<{
+            id: number;
+            noteId: number;
+            passwordHash: string | null;
+            expiresAt: string | null;
+            viewCount: number;
+            createdAt: string;
+          }>();
+
+        if (!share) {
+          return json({ error: "Shared link not found or revoked" }, 404, cors);
+        }
+        if (share.expiresAt && new Date(share.expiresAt).getTime() <= Date.now()) {
+          return json({ error: "This shared link has expired" }, 410, cors);
+        }
+
+        const body = await parseJsonBody<{ password?: string }>(request);
+        const password = typeof body.password === "string" ? body.password : "";
+        if (share.passwordHash) {
+          if (!password || !(await verifyPassword(password, share.passwordHash))) {
+            return json({ error: "Incorrect password" }, 401, cors);
+          }
+        }
+
+        const note = await loadPublicSharedNote(env.DB, env.STORAGE, share.noteId);
+        if (!note) {
+          return json({ error: "Shared note is no longer available" }, 404, cors);
+        }
+
+        await env.DB.prepare(
+          `UPDATE "NoteShare" SET "viewCount" = "viewCount" + 1 WHERE "id" = ?`
+        )
+          .bind(share.id)
+          .run();
+
+        return json(
+          {
+            requiresPassword: false,
+            note,
+            share: {
+              expiresAt: share.expiresAt,
+              viewCount: Number(share.viewCount ?? 0) + 1,
+              createdAt: share.createdAt,
+            },
+          },
+          200,
+          cors
+        );
+      }
+
       // All routes below require JWT auth
       const auth = await requireAuth(request, env);
       if (!auth) {
@@ -672,6 +888,143 @@ export default {
         if (method === "POST") {
           const body = await parseJsonBody(request);
           return handleCreateNote(env.DB, env.STORAGE, userId, body, cors, isAdmin);
+        }
+      }
+
+      const noteShareMatch = /^\/api\/notes\/(\d+)\/share$/.exec(path);
+      if (noteShareMatch) {
+        const noteId = parseInt(noteShareMatch[1], 10);
+        const noteRow = await env.DB.prepare(
+          `SELECT "id", "isTrashed" FROM "Note" WHERE "id" = ? AND "userId" = ?`
+        )
+          .bind(noteId, userId)
+          .first<{ id: number; isTrashed: number }>();
+        if (!noteRow) {
+          return json({ error: "Note not found" }, 404, cors);
+        }
+
+        if (method === "GET") {
+          const share = await env.DB.prepare(
+            `SELECT * FROM "NoteShare" WHERE "noteId" = ? AND "userId" = ?`
+          )
+            .bind(noteId, userId)
+            .first<ShareRow>();
+          if (!share) {
+            return json({ shared: false }, 200, cors);
+          }
+          return json(
+            {
+              shared: true,
+              token: share.token,
+              hasPassword: Boolean(share.passwordHash),
+              expiresAt: share.expiresAt,
+              viewCount: Number(share.viewCount ?? 0),
+              createdAt: share.createdAt,
+              updatedAt: share.updatedAt,
+            },
+            200,
+            cors
+          );
+        }
+
+        if (method === "POST") {
+          if (noteRow.isTrashed === 1) {
+            return json(
+              { error: "Restore this note from Trash before sharing" },
+              400,
+              cors
+            );
+          }
+          const body = await parseJsonBody<{
+            password?: string | null;
+            expiresInDays?: number | null;
+            regenerate?: boolean;
+          }>(request);
+
+          const existing = await env.DB.prepare(
+            `SELECT * FROM "NoteShare" WHERE "noteId" = ? AND "userId" = ?`
+          )
+            .bind(noteId, userId)
+            .first<ShareRow>();
+
+          let nextExpiresAt: string | null = existing?.expiresAt ?? null;
+          if (body.expiresInDays === null) {
+            nextExpiresAt = null;
+          } else if (typeof body.expiresInDays === "number" && Number.isFinite(body.expiresInDays) && body.expiresInDays > 0) {
+            const days = Math.min(365, Math.max(1, Math.round(body.expiresInDays)));
+            nextExpiresAt = new Date(Date.now() + days * 86_400_000).toISOString();
+          }
+
+          let nextPasswordHash: string | null = existing?.passwordHash ?? null;
+          if (body.password === null || body.password === "") {
+            nextPasswordHash = null;
+          } else if (typeof body.password === "string") {
+            if (body.password.length < 4) {
+              return json(
+                { error: "Share password must be at least 4 characters" },
+                400,
+                cors
+              );
+            }
+            nextPasswordHash = await hashPassword(body.password);
+          }
+
+          const nextToken =
+            existing && !body.regenerate ? existing.token : randomHex(12);
+          const now = new Date().toISOString();
+
+          if (existing) {
+            await env.DB.prepare(
+              `UPDATE "NoteShare"
+               SET "token" = ?, "passwordHash" = ?, "expiresAt" = ?, "updatedAt" = ?
+               WHERE "id" = ? AND "userId" = ?`
+            )
+              .bind(nextToken, nextPasswordHash, nextExpiresAt, now, existing.id, userId)
+              .run();
+            return json(
+              {
+                shared: true,
+                token: nextToken,
+                hasPassword: Boolean(nextPasswordHash),
+                expiresAt: nextExpiresAt,
+                viewCount: Number(existing.viewCount ?? 0),
+                createdAt: existing.createdAt,
+                updatedAt: now,
+              },
+              200,
+              cors
+            );
+          }
+
+          await env.DB.prepare(
+            `INSERT INTO "NoteShare" ("noteId", "userId", "token", "passwordHash", "expiresAt", "viewCount", "createdAt", "updatedAt")
+             VALUES (?, ?, ?, ?, ?, 0, ?, ?)`
+          )
+            .bind(noteId, userId, nextToken, nextPasswordHash, nextExpiresAt, now, now)
+            .run();
+
+          return json(
+            {
+              shared: true,
+              token: nextToken,
+              hasPassword: Boolean(nextPasswordHash),
+              expiresAt: nextExpiresAt,
+              viewCount: 0,
+              createdAt: now,
+              updatedAt: now,
+            },
+            200,
+            cors
+          );
+        }
+
+        if (method === "DELETE") {
+          await env.DB.prepare(
+            `DELETE FROM "NoteShare" WHERE "noteId" = ? AND "userId" = ?`
+          )
+            .bind(noteId, userId)
+            .run();
+          return json({ shared: false }, 200, cors);
         }
       }
 

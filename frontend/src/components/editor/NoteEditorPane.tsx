@@ -28,6 +28,7 @@ import {
   type SlashCommandItem,
 } from './slashCommands';
 import PomodoroWidget from '../workspace/PomodoroWidget';
+import ShareNoteModal from '../workspace/ShareNoteModal';
 import ToggleSwitch from '../ui/ToggleSwitch';
 import {
   ArchiveIcon,
@@ -59,6 +60,7 @@ import {
   QuoteIcon,
   RotateCcwIcon,
   SaveIcon,
+  ShareIcon,
   SmileIcon,
   SparklesIcon,
   StarIcon,
@@ -179,6 +181,7 @@ export default function NoteEditorPane({
   const [imageAltInput, setImageAltInput] = useState('');
   const [uploadingImage, setUploadingImage] = useState(false);
   const [showTypographyPopover, setShowTypographyPopover] = useState(false);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
   const [slashMatch, setSlashMatch] = useState<{
     start: number;
     end: number;
@@ -226,6 +229,7 @@ export default function NoteEditorPane({
       setShowReminderPopover(false);
       setShowImagePopover(false);
       setShowTypographyPopover(false);
+      setShareModalOpen(false);
       setSlashMatch(null);
     } else if (
       note &&
@@ -888,6 +892,15 @@ export default function NoteEditorPane({
                   </div>
                 )}
               </div>
+
+              <button
+                type="button"
+                onClick={() => setShareModalOpen(true)}
+                title="Share public link"
+                className="p-1.5 rounded-md text-zinc-500 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+              >
+                <ShareIcon size={15} />
+              </button>
 
               <button
                 type="button"
@@ -1568,6 +1581,15 @@ export default function NoteEditorPane({
           Updated {new Date(note.updatedAt).toLocaleString()}
         </div>
       </footer>
+
+      {shareModalOpen && (
+        <ShareNoteModal
+          noteId={note.id}
+          noteTitle={title}
+          isHtml={isHtmlDoc}
+          onClose={() => setShareModalOpen(false)}
+        />
+      )}
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from 'react-hot-toast';
 import './index.css';
 import App from './App.tsx';
+import PublicSharePage from './pages/PublicSharePage.tsx';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -29,9 +30,15 @@ if (
 const root = document.getElementById('root');
 if (!root) throw new Error('Root element not found');
 
+const shareMatch = /^\/s\/([a-f0-9]{16,48})\/?$/i.exec(window.location.pathname);
+
 createRoot(root).render(
   <QueryClientProvider client={queryClient}>
-    <App />
+    {shareMatch ? (
+      <PublicSharePage token={shareMatch[1].toLowerCase()} />
+    ) : (
+      <App />
+    )}
     <Toaster
       position="bottom-right"
       toastOptions={{

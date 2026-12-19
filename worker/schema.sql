@@ -125,3 +125,18 @@ CREATE TABLE IF NOT EXISTS "R2Object" (
 
 CREATE INDEX IF NOT EXISTS "R2Object_userId_idx" ON "R2Object"("userId");
 CREATE INDEX IF NOT EXISTS "R2Object_noteId_idx" ON "R2Object"("noteId");
+
+CREATE TABLE IF NOT EXISTS "NoteShare" (
+  "id" INTEGER PRIMARY KEY AUTOINCREMENT,
+  "noteId" INTEGER NOT NULL UNIQUE REFERENCES "Note"("id") ON DELETE CASCADE,
+  "userId" INTEGER NOT NULL REFERENCES "User"("id") ON DELETE CASCADE,
+  "token" TEXT NOT NULL UNIQUE,
+  "passwordHash" TEXT,
+  "expiresAt" TEXT,
+  "viewCount" INTEGER NOT NULL DEFAULT 0,
+  "createdAt" TEXT NOT NULL,
+  "updatedAt" TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS "NoteShare_token_idx" ON "NoteShare"("token");
+CREATE INDEX IF NOT EXISTS "NoteShare_userId_idx" ON "NoteShare"("userId");
