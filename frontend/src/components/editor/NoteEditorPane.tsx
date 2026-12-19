@@ -52,6 +52,7 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   CodeIcon,
+  ColumnsIcon,
   CopyIcon,
   DownloadIcon,
   EyeIcon,
@@ -139,6 +140,8 @@ interface NoteEditorPaneProps {
     folderId: number | null
   ) => Promise<void>;
   onBackMobile?: () => void;
+  splitOpen?: boolean;
+  onToggleSplit?: () => void;
 }
 
 export default function NoteEditorPane({
@@ -159,6 +162,8 @@ export default function NoteEditorPane({
   onOpenOrCreateWikiLink,
   onConvertHtmlToNote,
   onBackMobile,
+  splitOpen = false,
+  onToggleSplit,
 }: NoteEditorPaneProps) {
   const {
     editorMode,
@@ -973,6 +978,21 @@ export default function NoteEditorPane({
           >
             {zenMode ? <MinimizeIcon size={15} /> : <MaximizeIcon size={15} />}
           </button>
+
+          {onToggleSplit && !zenMode && (
+            <button
+              type="button"
+              onClick={onToggleSplit}
+              title={splitOpen ? 'Close split screen reference' : 'Open split screen reference'}
+              className={`hidden lg:inline-flex p-1.5 rounded-md transition-colors ${
+                splitOpen
+                  ? 'text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40'
+                  : 'text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+              }`}
+            >
+              <ColumnsIcon size={15} />
+            </button>
+          )}
 
           {/* Voice Dictation */}
           {!isReadOnly && !isHtmlDoc && !isLockedView && (

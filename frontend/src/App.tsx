@@ -17,11 +17,13 @@ import FilesVaultView from './components/workspace/FilesVaultView';
 import FinanceView from './components/workspace/FinanceView';
 import ImportHtmlModal from './components/workspace/ImportHtmlModal';
 import InsightsView from './components/workspace/InsightsView';
+import KnowledgeGraphView from './components/workspace/KnowledgeGraphView';
 import MobileBottomNav from './components/workspace/MobileBottomNav';
 import NoteEditorPane from './components/editor/NoteEditorPane';
 import NoteListPane from './components/workspace/NoteListPane';
 import SettingsModal from './components/workspace/SettingsModal';
 import Sidebar from './components/workspace/Sidebar';
+import SplitReferencePane from './components/editor/SplitReferencePane';
 import TaskBoardView from './components/workspace/TaskBoardView';
 import TemplateGalleryModal from './components/workspace/TemplateGalleryModal';
 import VaultView from './components/workspace/VaultView';
@@ -57,6 +59,8 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [importHtmlOpen, setImportHtmlOpen] = useState(false);
   const [templateGalleryOpen, setTemplateGalleryOpen] = useState(false);
+  const [splitOpen, setSplitOpen] = useState(false);
+  const [splitNoteId, setSplitNoteId] = useState<number | null>(null);
   const [syncingOffline, setSyncingOffline] = useState(false);
   const syncingRef = useRef(false);
 
@@ -189,6 +193,7 @@ export default function App() {
     activeView === 'files' ||
     activeView === 'board' ||
     activeView === 'canvas' ||
+    activeView === 'graph' ||
     activeView === 'vault' ||
     activeView === 'finance' ||
     activeView === 'toolkit' ||
@@ -714,11 +719,51 @@ export default function App() {
     }
   };
 
+  const handleToggleSplit = useCallback(() => {
+    setSplitOpen((prev) => {
+      const next = !prev;
+      if (next && (splitNoteId === null || splitNoteId === selectedNoteId)) {
+        const candidate =
+          allActiveNotes.find((n) => n.id !== selectedNoteId) ??
+          notes.find((n) => n.id !== selectedNoteId) ??
+          null;
+        setSplitNoteId(candidate ? candidate.id : null);
+      }
+      return next;
+    });
+  }, [allActiveNotes, notes, selectedNoteId, splitNoteId]);
+
+  const handleSwapSplitPanes = useCallback(() => {
+    if (selectedNoteId === null || splitNoteId === null) return;
+    const prevMain = selectedNoteId;
+    const prevSplit = splitNoteId;
+    setSelectedNoteId(prevSplit);
+    setSplitNoteId(prevMain);
+  }, [selectedNoteId, splitNoteId, setSelectedNoteId]);
+
+  const handleOpenSplitNote = useCallback(
+    (note: Note) => {
+      setSplitNoteId(note.id);
+      setSplitOpen(true);
+      if (selectedNoteId === null) {
+        const other = allActiveNotes.find((n) => n.id !== note.id);
+        setSelectedNoteId(other ? other.id : note.id);
+      }
+      if (isOsFullView) {
+        const mainNote = allActiveNotes.find((n) => n.id === selectedNoteId);
+        setView(mainNote && isHtmlDocument(mainNote.content) ? 'html' : 'all');
+      }
+    },
+    [allActiveNotes, isOsFullView, selectedNoteId, setSelectedNoteId, setView]
+  );
+
   const handleLogout = () => {
     localStorage.removeItem('authToken');
     setAuthToken(null);
     setUser(null);
     setSelectedNoteId(null);
+    setSplitOpen(false);
+    setSplitNoteId(null);
     setZenMode(false);
     queryClient.clear();
     void clearAllOfflineData();
@@ -832,6 +877,17 @@ export default function App() {
         <TaskBoardView onSaveToNote={handleSaveToolToNote} />
       ) : activeView === 'canvas' && !zenMode ? (
         <CanvasStudioView onSaveToNote={handleSaveToolToNote} />
+      ) : activeView === 'graph' && !zenMode ? (
+        <KnowledgeGraphView
+          notes={allActiveNotes}
+          folders={folders}
+          tags={tags}
+          onOpenNote={(note) => {
+            setView(isHtmlDocument(note.content) ? 'html' : 'all');
+            setSelectedNoteId(note.id);
+          }}
+          onOpenSplitNote={handleOpenSplitNote}
+        />
       ) : activeView === 'vault' && !zenMode ? (
         <VaultView onSaveToNote={handleSaveToolToNote} />
       ) : activeView === 'finance' && !zenMode ? (
@@ -861,7 +917,7 @@ export default function App() {
             <div
               className={`${
                 selectedNoteId ? 'hidden md:flex' : 'flex'
-              } w-full md:w-auto h-full shrink-0`}
+              } ${splitOpen ? 'lg:hidden' : ''} w-full md:w-auto h-full shrink-0`}
             >
               <NoteListPane
                 notes={notes}
@@ -891,7 +947,7 @@ export default function App() {
           <div
             className={`${
               selectedNoteId || zenMode ? 'flex' : 'hidden md:flex'
-            } flex-1 min-w-0 h-full`}
+            } ${splitOpen && !zenMode ? 'flex-1 lg:w-1/2 lg:flex-none' : 'flex-1'} min-w-0 h-full`}
           >
             <NoteEditorPane
               note={selectedNote}
@@ -915,8 +971,27 @@ export default function App() {
               onOpenOrCreateWikiLink={(t) => void handleOpenOrCreateWikiLink(t)}
               onConvertHtmlToNote={handleConvertHtmlToNote}
               onBackMobile={() => setSelectedNoteId(null)}
+              splitOpen={splitOpen}
+              onToggleSplit={handleToggleSplit}
             />
           </div>
+
+          {splitOpen && !zenMode && (
+            <div className="hidden lg:flex w-1/2 min-w-0 h-full">
+              <SplitReferencePane
+                splitNoteId={splitNoteId}
+                allNotes={allActiveNotes}
+                onSelectSplitNote={(id) => setSplitNoteId(id)}
+                onSwapWithMain={handleSwapSplitPanes}
+                onOpenAsMain={(note) => {
+                  setView(isHtmlDocument(note.content) ? 'html' : 'all');
+                  setSelectedNoteId(note.id);
+                  setSplitOpen(false);
+                }}
+                onClose={() => setSplitOpen(false)}
+              />
+            </div>
+          )}
         </div>
       )}
         </div>

@@ -19,6 +19,7 @@ import {
   LogOutIcon,
   MaximizeIcon,
   MoonIcon,
+  NetworkIcon,
   PenToolIcon,
   PlusIcon,
   SaveIcon,
@@ -235,6 +236,13 @@ function CommandPaletteDialog({
         label: 'Go to Canvas Studio',
         icon: <PenToolIcon size={14} />,
         onSelect: () => setView('canvas'),
+      },
+      {
+        id: 'nav-graph',
+        section: 'Navigate',
+        label: 'Go to Knowledge Graph',
+        icon: <NetworkIcon size={14} />,
+        onSelect: () => setView('graph'),
       },
       {
         id: 'nav-vault',

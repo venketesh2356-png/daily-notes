@@ -97,6 +97,7 @@ export type NavView =
   | 'tag'
   | 'board'
   | 'canvas'
+  | 'graph'
   | 'vault'
   | 'finance'
   | 'toolkit'

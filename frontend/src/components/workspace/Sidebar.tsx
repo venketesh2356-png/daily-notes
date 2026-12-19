@@ -17,6 +17,7 @@ import {
   KanbanIcon,
   LogOutIcon,
   MoonIcon,
+  NetworkIcon,
   PanelLeftIcon,
   PenToolIcon,
   PlusIcon,
@@ -323,6 +324,7 @@ export default function Sidebar({
           <div className="space-y-0.5">
             {renderPrimaryNav('board', 'Task Board', <KanbanIcon size={14} />)}
             {renderPrimaryNav('canvas', 'Canvas Studio', <PenToolIcon size={14} />)}
+            {renderPrimaryNav('graph', 'Knowledge Graph', <NetworkIcon size={14} />)}
             {renderPrimaryNav('vault', 'Vault & Snippets', <BookmarkIcon size={14} />)}
             {renderPrimaryNav('finance', 'Money & Bills', <WalletIcon size={14} />)}
             {renderPrimaryNav('toolkit', 'Work Toolkit', <WrenchIcon size={14} />)}

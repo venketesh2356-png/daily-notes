@@ -918,3 +918,27 @@ export function MicOffIcon(props: IconProps) {
     </Svg>
   );
 }
+
+export function NetworkIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="12" cy="5" r="2.5" />
+      <circle cx="5" cy="18" r="2.5" />
+      <circle cx="19" cy="18" r="2.5" />
+      <line x1="10.7" x2="6.3" y1="7.2" y2="15.8" />
+      <line x1="13.3" x2="17.7" y1="7.2" y2="15.8" />
+      <line x1="7.5" x2="16.5" y1="18" y2="18" />
+    </Svg>
+  );
+}
+
+export function ArrowLeftRightIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M8 3 4 7l4 4" />
+      <path d="M4 7h16" />
+      <path d="m16 21 4-4-4-4" />
+      <path d="M20 17H4" />
+    </Svg>
+  );
+}
