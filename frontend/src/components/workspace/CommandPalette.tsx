@@ -47,6 +47,8 @@ interface CommandPaletteProps {
   tags: Tag[];
   onCreateNote: (template?: NoteTemplate) => void;
   onOpenImportHtml: () => void;
+  onOpenTemplateGallery?: () => void;
+  onOpenSettings?: () => void;
   onLogout: () => void;
   onOpenNote: (note: Note) => void;
 }
@@ -57,6 +59,8 @@ function CommandPaletteDialog({
   tags,
   onCreateNote,
   onOpenImportHtml,
+  onOpenTemplateGallery,
+  onOpenSettings,
   onLogout,
   onOpenNote,
   onClose,
@@ -104,6 +108,30 @@ function CommandPaletteDialog({
         icon: <UploadIcon size={14} />,
         onSelect: () => onOpenImportHtml(),
       },
+      ...(onOpenTemplateGallery
+        ? [
+            {
+              id: 'act-template-gallery',
+              section: 'Actions',
+              label: `Browse Template Gallery (${templates.length} Templates)`,
+              hint: 'Templates',
+              icon: <SparklesIcon size={14} />,
+              onSelect: () => onOpenTemplateGallery(),
+            },
+          ]
+        : []),
+      ...(onOpenSettings
+        ? [
+            {
+              id: 'act-import-backup',
+              section: 'Actions',
+              label: 'Import Markdown / Restore JSON Backup',
+              hint: 'Settings',
+              icon: <UploadIcon size={14} />,
+              onSelect: () => onOpenSettings(),
+            },
+          ]
+        : []),
       {
         id: 'act-toggle-theme',
         section: 'Actions',
@@ -313,6 +341,8 @@ function CommandPaletteDialog({
     listLayout,
     onCreateNote,
     onOpenImportHtml,
+    onOpenTemplateGallery,
+    onOpenSettings,
     onLogout,
     onOpenNote,
     setView,

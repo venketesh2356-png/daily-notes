@@ -57,6 +57,7 @@ interface SidebarProps {
   onCreateTag: (name: string, color: string) => Promise<void>;
   onDeleteTag: (id: number) => Promise<void>;
   onOpenImportHtml: () => void;
+  onOpenTemplateGallery?: () => void;
   onOpenSettings: () => void;
   onLogout: () => void;
   isOnline?: boolean;
@@ -77,6 +78,7 @@ export default function Sidebar({
   onCreateTag,
   onDeleteTag,
   onOpenImportHtml,
+  onOpenTemplateGallery,
   onOpenSettings,
   onLogout,
   isOnline = true,
@@ -248,7 +250,7 @@ export default function Sidebar({
               <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
                 Templates
               </div>
-              {templates.map((tpl) => (
+              {templates.slice(0, 4).map((tpl) => (
                 <button
                   key={tpl.id}
                   type="button"
@@ -269,6 +271,19 @@ export default function Sidebar({
                   </div>
                 </button>
               ))}
+              {onOpenTemplateGallery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowTemplates(false);
+                    setMobileSidebarOpen(false);
+                    onOpenTemplateGallery();
+                  }}
+                  className="w-full mt-1 pt-1.5 border-t border-zinc-200/80 dark:border-zinc-800 px-2 py-1.5 rounded-lg text-center text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition-colors"
+                >
+                  Browse All {templates.length} Templates →
+                </button>
+              )}
             </div>
           )}
         </div>

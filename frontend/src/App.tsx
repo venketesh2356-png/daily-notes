@@ -23,6 +23,7 @@ import NoteListPane from './components/workspace/NoteListPane';
 import SettingsModal from './components/workspace/SettingsModal';
 import Sidebar from './components/workspace/Sidebar';
 import TaskBoardView from './components/workspace/TaskBoardView';
+import TemplateGalleryModal from './components/workspace/TemplateGalleryModal';
 import VaultView from './components/workspace/VaultView';
 import WorkToolkitView from './components/workspace/WorkToolkitView';
 import { MinimizeIcon, WifiOffIcon } from './components/ui/Icons';
@@ -55,6 +56,7 @@ export default function App() {
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [importHtmlOpen, setImportHtmlOpen] = useState(false);
+  const [templateGalleryOpen, setTemplateGalleryOpen] = useState(false);
   const [syncingOffline, setSyncingOffline] = useState(false);
   const syncingRef = useRef(false);
 
@@ -758,6 +760,7 @@ export default function App() {
           }}
           onDeleteTag={handleDeleteTag}
           onOpenImportHtml={() => setImportHtmlOpen(true)}
+          onOpenTemplateGallery={() => setTemplateGalleryOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
           onLogout={handleLogout}
           isOnline={isOnline}
@@ -939,12 +942,23 @@ export default function App() {
       <SettingsModal
         open={settingsOpen}
         user={user}
+        folders={folders}
         onClose={() => setSettingsOpen(false)}
         onLogout={handleLogout}
         onAccountDeleted={() => {
           setSettingsOpen(false);
           handleLogout();
         }}
+        onWorkspaceImported={async () => {
+          await invalidateWorkspace();
+          await queryClient.invalidateQueries({ queryKey: ['workspace'] });
+        }}
+      />
+
+      <TemplateGalleryModal
+        open={templateGalleryOpen}
+        onClose={() => setTemplateGalleryOpen(false)}
+        onSelectTemplate={(tpl) => void handleCreateNote(tpl)}
       />
 
       <ImportHtmlModal
@@ -968,6 +982,8 @@ export default function App() {
         tags={tags}
         onCreateNote={(tpl) => void handleCreateNote(tpl)}
         onOpenImportHtml={() => setImportHtmlOpen(true)}
+        onOpenTemplateGallery={() => setTemplateGalleryOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
         onLogout={handleLogout}
         onOpenNote={(note) => {
           setView(isHtmlDocument(note.content) ? 'html' : 'all');

@@ -1,9 +1,12 @@
 import type { ChecklistItem, Note } from '../types';
 import { extractRawHtml, htmlToPlainSnippet, isHtmlDocument } from './htmlImport';
 
+export type TemplateCategory = 'Core' | 'Work' | 'Study' | 'Personal' | 'Finance';
+
 export interface NoteTemplate {
   id: string;
   name: string;
+  category: TemplateCategory;
   description: string;
   icon: string;
   title: string;
@@ -26,7 +29,8 @@ export function getNoteTemplates(): NoteTemplate[] {
     {
       id: 'blank',
       name: 'Blank Note',
-      description: 'Start fresh with a clean markdown page',
+      category: 'Core',
+      description: 'Start fresh with a clean visual page',
       icon: '📝',
       title: 'Untitled Note',
       content: '',
@@ -35,6 +39,7 @@ export function getNoteTemplates(): NoteTemplate[] {
     {
       id: 'daily-journal',
       name: 'Daily Journal',
+      category: 'Core',
       description: 'Intentions, focus blocks, and reflection',
       icon: '☀️',
       title: `Daily Note — ${todayLabel}`,
@@ -58,8 +63,38 @@ export function getNoteTemplates(): NoteTemplate[] {
       ],
     },
     {
+      id: 'weekly-review',
+      name: 'Weekly Review',
+      category: 'Core',
+      description: 'Wins, lessons, unfinished tasks & next week plan',
+      icon: '🗓️',
+      title: `Weekly Review — ${todayLabel}`,
+      content: `## Highlights & Wins
+- 
+
+## What Worked vs What Didn't
+| Worked Well | Needs Improvement |
+| --- | --- |
+|  |  |
+
+## Key Lessons Learned
+> What one habit or change would make next week 2x smoother?
+
+## Top 3 Priorities for Next Week
+1. 
+2. 
+3. 
+`,
+      checklistItems: [
+        { text: 'Review completed Kanban tasks', completed: false },
+        { text: 'Check Money & Subscriptions renewals', completed: false },
+        { text: 'Clean up Inbox & unfiled notes', completed: false },
+      ],
+    },
+    {
       id: 'meeting',
       name: 'Meeting Notes',
+      category: 'Work',
       description: 'Agenda, discussion summary, and action items',
       icon: '🤝',
       title: `Meeting Notes — ${todayLabel}`,
@@ -85,6 +120,7 @@ export function getNoteTemplates(): NoteTemplate[] {
     {
       id: 'project-spec',
       name: 'Project Spec',
+      category: 'Work',
       description: 'Problem statement, scope, and milestones',
       icon: '🚀',
       title: 'Project Specification',
@@ -109,6 +145,201 @@ Add system diagram, API contract, or key snippets here
         { text: 'Finalize requirements & scope', completed: false },
         { text: 'Draft technical implementation plan', completed: false },
         { text: 'Review with stakeholders', completed: false },
+      ],
+    },
+    {
+      id: 'one-on-one',
+      name: '1-on-1 Check-In',
+      category: 'Work',
+      description: 'Updates, feedback, blockers, and career growth',
+      icon: '💬',
+      title: `1-on-1 Notes — ${todayLabel}`,
+      content: `## Check-In & Energy
+- How are things going this week?
+
+## Agenda Topics
+- 
+- 
+
+## Blockers & Support Needed
+- 
+
+## Feedback & Growth Goals
+- 
+
+## Action Items
+- [ ] Follow up on agreed commitments
+`,
+      checklistItems: [
+        { text: 'Share agenda 24h before meeting', completed: false },
+        { text: 'Log follow-ups for next check-in', completed: false },
+      ],
+    },
+    {
+      id: 'decision-matrix',
+      name: 'Decision Matrix',
+      category: 'Work',
+      description: 'Compare options objectively with pros, cons & risks',
+      icon: '⚖️',
+      title: 'Decision Record',
+      content: `## Decision Needed
+Describe the choice to make and the deadline.
+
+## Options Comparison
+| Option | Pros | Cons | Cost / Effort |
+| --- | --- | --- | --- |
+| Option A |  |  |  |
+| Option B |  |  |  |
+
+## Recommendation & Rationale
+> Chosen option and why it wins.
+
+## Reversibility & Risks
+- **Can we undo this easily?** Yes / No
+- **Key risk to watch:** 
+`,
+      checklistItems: [
+        { text: 'Collect input from key stakeholders', completed: false },
+        { text: 'Document final choice & revisit date', completed: false },
+      ],
+    },
+    {
+      id: 'cornell-study',
+      name: 'Cornell Study Notes',
+      category: 'Study',
+      description: 'Structured lecture/exam notes with recall cues',
+      icon: '🎓',
+      title: 'Study Notes — Topic',
+      content: `## Topic & Source
+- **Subject / Course:** 
+- **Date:** ${todayLabel}
+
+## Key Cues & Questions
+- Question 1?
+- Question 2?
+
+## Detailed Notes
+- Concept A — 
+- Concept B — 
+
+## 3-Sentence Summary
+> Explain the entire concept in your own words as if teaching a beginner.
+`,
+      checklistItems: [
+        { text: 'Highlight top 5 exam-worthy points', completed: false },
+        { text: 'Review summary within 48 hours', completed: false },
+      ],
+    },
+    {
+      id: 'book-summary',
+      name: 'Book & Video Summary',
+      category: 'Study',
+      description: 'Key takeaways, favorite quotes & actionable ideas',
+      icon: '📚',
+      title: 'Summary — Title',
+      content: `## Metadata
+- **Author / Creator:** 
+- **Rating:** ⭐⭐⭐⭐⭐
+- **Category:** 
+
+## Top 3 Takeaways
+1. 
+2. 
+3. 
+
+## Memorable Quotes
+> Paste your favorite quote here.
+
+## How I Will Apply This
+- 
+`,
+      checklistItems: [
+        { text: 'Pick 1 action to apply this week', completed: false },
+      ],
+    },
+    {
+      id: 'travel-planner',
+      name: 'Travel & Trip Planner',
+      category: 'Personal',
+      description: 'Itinerary, bookings, budget, and packing list',
+      icon: '✈️',
+      title: 'Trip Plan — Destination',
+      content: `## Trip Overview
+- **Destination:** 
+- **Dates:** 
+- **Budget:** 
+
+## Bookings
+| Item | Provider / Ref | Check-in / Time |
+| --- | --- | --- |
+| Flights / Train |  |  |
+| Stay |  |  |
+
+## Day-by-Day Itinerary
+- **Day 1:** 
+- **Day 2:** 
+- **Day 3:** 
+`,
+      checklistItems: [
+        { text: 'Book transport & accommodation', completed: false },
+        { text: 'Pack chargers, meds & ID documents', completed: false },
+        { text: 'Download offline maps & tickets to Cloud Files', completed: false },
+      ],
+    },
+    {
+      id: 'goal-tracker',
+      name: '90-Day Goal Tracker',
+      category: 'Personal',
+      description: 'Break one big quarterly goal into weekly milestones',
+      icon: '🎯',
+      title: '90-Day Goal Plan',
+      content: `## The Goal
+Describe the specific, measurable outcome for the next 90 days.
+
+## Why It Matters
+- 
+
+## Milestones
+| Phase | Target | Deadline | Status |
+| --- | --- | --- | --- |
+| Month 1 | Foundation & setup |  | ⏳ |
+| Month 2 | Momentum & consistency |  | ⏳ |
+| Month 3 | Finish strong & review |  | ⏳ |
+
+## Weekly Habit Anchor
+- Daily minimum action: 
+`,
+      checklistItems: [
+        { text: 'Define exact success metric', completed: false },
+        { text: 'Schedule weekly progress check-in', completed: false },
+      ],
+    },
+    {
+      id: 'client-brief',
+      name: 'Client Brief & Invoice Memo',
+      category: 'Finance',
+      description: 'Scope, deliverables, payment milestones & terms',
+      icon: '💼',
+      title: 'Client Brief — Project',
+      content: `## Client Details
+- **Client / Company:** 
+- **Contact:** 
+- **Project Start:** ${todayLabel}
+
+## Deliverables & Pricing
+| Deliverable | Timeline | Fee |
+| --- | --- | --- |
+| Phase 1: Discovery |  |  |
+| Phase 2: Execution |  |  |
+
+## Payment Terms
+- 50% advance, 50% on final delivery.
+- Log incoming payment in **Money & Bills** once received.
+`,
+      checklistItems: [
+        { text: 'Confirm written scope approval', completed: false },
+        { text: 'Upload signed PDF to Cloud Files', completed: false },
+        { text: 'Record advance invoice in Money & Bills', completed: false },
       ],
     },
   ];

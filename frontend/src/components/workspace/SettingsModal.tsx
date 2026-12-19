@@ -1,9 +1,15 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { authApi, downloadRecoveryKeyFile } from '../../api/auth';
-import type { User } from '../../types';
+import type { Folder, User } from '../../types';
 import { formatByteSize } from '../../utils/htmlImport';
+import {
+  importMarkdownFiles,
+  parseBackupJson,
+  restoreWorkspaceBackup,
+  type ParsedBackup,
+} from '../../utils/workspaceImport';
 import {
   CheckIcon,
   CopyIcon,
@@ -12,23 +18,28 @@ import {
   LogOutIcon,
   ShieldIcon,
   TrashIcon,
+  UploadIcon,
   XIcon,
 } from '../ui/Icons';
 
 interface SettingsModalProps {
   open: boolean;
   user: User;
+  folders?: Folder[];
   onClose: () => void;
   onLogout: () => void;
   onAccountDeleted: () => void;
+  onWorkspaceImported?: () => Promise<void>;
 }
 
 export default function SettingsModal({
   open,
   user,
+  folders = [],
   onClose,
   onLogout,
   onAccountDeleted,
+  onWorkspaceImported,
 }: SettingsModalProps) {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -36,6 +47,16 @@ export default function SettingsModal({
   const [savingPassword, setSavingPassword] = useState(false);
 
   const [exporting, setExporting] = useState(false);
+  const restoreInputRef = useRef<HTMLInputElement | null>(null);
+  const mdInputRef = useRef<HTMLInputElement | null>(null);
+  const [parsedBackup, setParsedBackup] = useState<ParsedBackup | null>(null);
+  const [restoreModules, setRestoreModules] = useState(true);
+  const [importProgress, setImportProgress] = useState<{
+    label: string;
+    current: number;
+    total: number;
+  } | null>(null);
+  const [importingMdFolder, setImportingMdFolder] = useState<string>('unfiled');
 
   const queryClient = useQueryClient();
   const [deletePassword, setDeletePassword] = useState('');
@@ -109,6 +130,66 @@ export default function SettingsModal({
       toast.error('Failed to export backup');
     } finally {
       setExporting(false);
+    }
+  };
+
+  const handlePickBackupFile = async (file: File) => {
+    try {
+      const text = await file.text();
+      const parsed = parseBackupJson(text);
+      setParsedBackup(parsed);
+    } catch (err: unknown) {
+      setParsedBackup(null);
+      toast.error(err instanceof Error ? err.message : 'Invalid backup file');
+    } finally {
+      if (restoreInputRef.current) restoreInputRef.current.value = '';
+    }
+  };
+
+  const handleConfirmRestore = async () => {
+    if (!parsedBackup) return;
+    setImportProgress({ label: 'Starting restore...', current: 0, total: 1 });
+    try {
+      const summary = await restoreWorkspaceBackup(
+        parsedBackup,
+        { restoreModules },
+        (label, current, total) => setImportProgress({ label, current, total })
+      );
+      setParsedBackup(null);
+      await queryClient.invalidateQueries({ queryKey: ['auth', 'usage'] });
+      if (onWorkspaceImported) await onWorkspaceImported();
+      toast.success(
+        `Restored ${summary.notesRestored} notes, ${summary.foldersCreated} notebooks, ${summary.tagsCreated} tags${summary.modulesRestored > 0 ? `, ${summary.modulesRestored} tools` : ''}${summary.failedCount > 0 ? ` (${summary.failedCount} skipped)` : ''}`
+      );
+    } catch {
+      toast.error('Backup restore failed');
+    } finally {
+      setImportProgress(null);
+    }
+  };
+
+  const handleImportMarkdown = async (fileList: FileList) => {
+    const files = Array.from(fileList);
+    if (files.length === 0) return;
+    const folderId =
+      importingMdFolder === 'unfiled' ? null : Number(importingMdFolder);
+    setImportProgress({ label: 'Importing notes...', current: 0, total: files.length });
+    try {
+      const res = await importMarkdownFiles(
+        files,
+        Number.isFinite(folderId) ? folderId : null,
+        (label, current, total) => setImportProgress({ label, current, total })
+      );
+      await queryClient.invalidateQueries({ queryKey: ['auth', 'usage'] });
+      if (onWorkspaceImported) await onWorkspaceImported();
+      toast.success(
+        `Imported ${res.importedCount} note${res.importedCount === 1 ? '' : 's'}${res.failedCount > 0 ? ` (${res.failedCount} skipped)` : ''}`
+      );
+    } catch {
+      toast.error('Failed to import Markdown files');
+    } finally {
+      setImportProgress(null);
+      if (mdInputRef.current) mdInputRef.current.value = '';
     }
   };
 
@@ -353,24 +434,149 @@ export default function SettingsModal({
             </form>
           </section>
 
-          {/* Backup & Export */}
-          <section className="pt-5 border-t border-zinc-200/80 dark:border-zinc-800 space-y-2.5">
+          {/* Backup, Restore & Import */}
+          <section className="pt-5 border-t border-zinc-200/80 dark:border-zinc-800 space-y-3">
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
               <DownloadIcon size={13} />
-              <span>Data Portability</span>
+              <span>Backup, Restore &amp; Import</span>
             </div>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Download a full JSON archive of your notebooks, tags, notes, checklists, and reminders.
+              Export your workspace, merge-restore a previous JSON backup, or bulk-import Markdown (`.md`) and `.txt` files.
             </p>
-            <button
-              type="button"
-              onClick={handleExportAll}
-              disabled={exporting}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-medium text-zinc-800 dark:text-zinc-100 disabled:opacity-50"
-            >
-              <DownloadIcon size={13} />
-              <span>{exporting ? 'Preparing backup...' : 'Download JSON Backup'}</span>
-            </button>
+
+            {importProgress && (
+              <div className="p-3 rounded-xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/60 dark:bg-indigo-950/30 space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] font-medium text-indigo-700 dark:text-indigo-300">
+                  <span className="truncate">{importProgress.label}</span>
+                  <span className="tabular-nums shrink-0">
+                    {importProgress.current}/{importProgress.total}
+                  </span>
+                </div>
+                <div className="h-1.5 rounded-full bg-indigo-200/70 dark:bg-indigo-900 overflow-hidden">
+                  <div
+                    className="h-full bg-indigo-600 transition-all"
+                    style={{
+                      width: `${importProgress.total > 0 ? Math.min(100, (importProgress.current / importProgress.total) * 100) : 0}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={handleExportAll}
+                disabled={exporting || Boolean(importProgress)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-medium text-zinc-800 dark:text-zinc-100 disabled:opacity-50"
+              >
+                <DownloadIcon size={13} />
+                <span>{exporting ? 'Preparing backup...' : 'Download JSON Backup'}</span>
+              </button>
+
+              <input
+                ref={restoreInputRef}
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void handlePickBackupFile(file);
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => restoreInputRef.current?.click()}
+                disabled={Boolean(importProgress)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-medium text-zinc-800 dark:text-zinc-100 disabled:opacity-50"
+              >
+                <UploadIcon size={13} className="text-indigo-500" />
+                <span>Restore JSON Backup</span>
+              </button>
+            </div>
+
+            {parsedBackup && (
+              <div className="p-3.5 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/50 dark:bg-emerald-950/20 space-y-2.5">
+                <div className="text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+                  Ready to merge-restore backup
+                  {parsedBackup.exportedAt
+                    ? ` (${new Date(parsedBackup.exportedAt).toLocaleDateString()})`
+                    : ''}
+                </div>
+                <div className="text-[11px] text-zinc-600 dark:text-zinc-300 tabular-nums">
+                  Found <strong>{parsedBackup.folders.length}</strong> notebooks,{' '}
+                  <strong>{parsedBackup.tags.length}</strong> tags,{' '}
+                  <strong>{parsedBackup.notes.length}</strong> notes, and{' '}
+                  <strong>{parsedBackup.workspaceModules.length}</strong> workspace modules.
+                </div>
+                {parsedBackup.workspaceModules.length > 0 && (
+                  <label className="inline-flex items-center gap-2 text-[11px] text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={restoreModules}
+                      onChange={(e) => setRestoreModules(e.target.checked)}
+                      className="rounded border-zinc-300 text-indigo-600"
+                    />
+                    <span>Also restore workspace tools (Kanban, Habits, Money, Vault)</span>
+                  </label>
+                )}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleConfirmRestore()}
+                    disabled={Boolean(importProgress)}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-50"
+                  >
+                    Start Merge Restore
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setParsedBackup(null)}
+                    disabled={Boolean(importProgress)}
+                    className="px-3 py-1.5 rounded-lg text-xs text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="pt-2 border-t border-zinc-200/60 dark:border-zinc-800/60 flex flex-wrap items-center gap-2">
+              <select
+                value={importingMdFolder}
+                onChange={(e) => setImportingMdFolder(e.target.value)}
+                className="px-2 py-1.5 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#0f1117] text-zinc-800 dark:text-zinc-200"
+              >
+                <option value="unfiled">Target: Unfiled</option>
+                {folders.map((f) => (
+                  <option key={f.id} value={String(f.id)}>
+                    Target: {f.name}
+                  </option>
+                ))}
+              </select>
+
+              <input
+                ref={mdInputRef}
+                type="file"
+                multiple
+                accept=".md,.markdown,.txt,text/markdown,text/plain"
+                className="hidden"
+                onChange={(e) => {
+                  if (e.target.files?.length) {
+                    void handleImportMarkdown(e.target.files);
+                  }
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => mdInputRef.current?.click()}
+                disabled={Boolean(importProgress)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-medium text-zinc-800 dark:text-zinc-100 disabled:opacity-50"
+              >
+                <UploadIcon size={13} className="text-indigo-500" />
+                <span>Bulk Import .md / .txt</span>
+              </button>
+            </div>
           </section>
 
           {/* Privacy & Legal */}
