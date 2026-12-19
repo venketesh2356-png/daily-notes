@@ -1,21 +1,27 @@
 import { create } from 'zustand';
 import type {
+  AccentColor,
   EditorFont,
   EditorFontSize,
+  EditorLineHeight,
   EditorMode,
   EditorWidth,
   ListLayout,
   NavView,
   SortOption,
+  SurfaceTheme,
   ThemeMode,
 } from '../types';
 
 const THEME_KEY = 'daily-notes-theme';
+const ACCENT_KEY = 'daily-notes-accent';
+const SURFACE_KEY = 'daily-notes-surface';
 const SIDEBAR_KEY = 'daily-notes-sidebar-collapsed';
 const EDITOR_MODE_KEY = 'daily-notes-editor-mode';
 const SORT_KEY = 'daily-notes-sort';
 const FONT_KEY = 'daily-notes-editor-font';
 const FONT_SIZE_KEY = 'daily-notes-editor-font-size';
+const LINE_HEIGHT_KEY = 'daily-notes-line-height';
 const WIDTH_KEY = 'daily-notes-editor-width';
 const AUTOSAVE_KEY = 'daily-notes-autosave';
 const SPELLCHECK_KEY = 'daily-notes-spellcheck';
@@ -83,6 +89,41 @@ function getInitialFontSize(): EditorFontSize {
   return 'base';
 }
 
+function getInitialLineHeight(): EditorLineHeight {
+  const val = safeGet(LINE_HEIGHT_KEY);
+  if (val === 'compact' || val === 'relaxed' || val === 'airy') return val;
+  return 'relaxed';
+}
+
+function getInitialAccent(): AccentColor {
+  const val = safeGet(ACCENT_KEY);
+  if (
+    val === 'indigo' ||
+    val === 'violet' ||
+    val === 'sky' ||
+    val === 'emerald' ||
+    val === 'amber' ||
+    val === 'rose'
+  ) {
+    return val;
+  }
+  return 'indigo';
+}
+
+function getInitialSurface(): SurfaceTheme {
+  const val = safeGet(SURFACE_KEY);
+  if (
+    val === 'default' ||
+    val === 'sepia' ||
+    val === 'midnight' ||
+    val === 'forest' ||
+    val === 'nord'
+  ) {
+    return val;
+  }
+  return 'default';
+}
+
 function getInitialWidth(): EditorWidth {
   const val = safeGet(WIDTH_KEY);
   if (val === 'narrow' || val === 'wide') return val;
@@ -101,8 +142,22 @@ function applyThemeToDom(theme: ThemeMode) {
   }
 }
 
+function applyAccentToDom(accent: AccentColor) {
+  if (typeof document !== 'undefined') {
+    document.documentElement.dataset.accent = accent;
+  }
+}
+
+function applySurfaceToDom(surface: SurfaceTheme) {
+  if (typeof document !== 'undefined') {
+    document.documentElement.dataset.surface = surface;
+  }
+}
+
 interface UIState {
   theme: ThemeMode;
+  accentColor: AccentColor;
+  surfaceTheme: SurfaceTheme;
   sidebarCollapsed: boolean;
   mobileSidebarOpen: boolean;
   activeView: NavView;
@@ -117,6 +172,7 @@ interface UIState {
   // Interactive comfort & productivity toggles
   editorFont: EditorFont;
   editorFontSize: EditorFontSize;
+  editorLineHeight: EditorLineHeight;
   editorWidth: EditorWidth;
   autoSaveEnabled: boolean;
   spellCheckEnabled: boolean;
@@ -131,6 +187,8 @@ interface UIState {
 
   setTheme: (theme: ThemeMode) => void;
   toggleTheme: () => void;
+  setAccentColor: (accent: AccentColor) => void;
+  setSurfaceTheme: (surface: SurfaceTheme) => void;
   toggleSidebar: () => void;
   setMobileSidebarOpen: (open: boolean) => void;
   setView: (
@@ -145,7 +203,9 @@ interface UIState {
 
   setEditorFont: (font: EditorFont) => void;
   setEditorFontSize: (size: EditorFontSize) => void;
+  setEditorLineHeight: (lh: EditorLineHeight) => void;
   setEditorWidth: (width: EditorWidth) => void;
+  resetAppearance: () => void;
   toggleAutoSave: () => void;
   toggleSpellCheck: () => void;
   setListLayout: (layout: ListLayout) => void;
@@ -160,10 +220,16 @@ interface UIState {
 }
 
 const initialTheme = getInitialTheme();
+const initialAccent = getInitialAccent();
+const initialSurface = getInitialSurface();
 applyThemeToDom(initialTheme);
+applyAccentToDom(initialAccent);
+applySurfaceToDom(initialSurface);
 
 export const useUIStore = create<UIState>((set) => ({
   theme: initialTheme,
+  accentColor: initialAccent,
+  surfaceTheme: initialSurface,
   sidebarCollapsed: getInitialBool(SIDEBAR_KEY, false),
   mobileSidebarOpen: false,
   activeView: 'hub',
@@ -177,6 +243,7 @@ export const useUIStore = create<UIState>((set) => ({
 
   editorFont: getInitialFont(),
   editorFontSize: getInitialFontSize(),
+  editorLineHeight: getInitialLineHeight(),
   editorWidth: getInitialWidth(),
   autoSaveEnabled: getInitialBool(AUTOSAVE_KEY, true),
   spellCheckEnabled: getInitialBool(SPELLCHECK_KEY, true),
@@ -201,6 +268,18 @@ export const useUIStore = create<UIState>((set) => ({
       safeSet(THEME_KEY, next);
       return { theme: next };
     }),
+
+  setAccentColor: (accentColor) => {
+    applyAccentToDom(accentColor);
+    safeSet(ACCENT_KEY, accentColor);
+    set({ accentColor });
+  },
+
+  setSurfaceTheme: (surfaceTheme) => {
+    applySurfaceToDom(surfaceTheme);
+    safeSet(SURFACE_KEY, surfaceTheme);
+    set({ surfaceTheme });
+  },
 
   toggleSidebar: () =>
     set((state) => {
@@ -245,9 +324,33 @@ export const useUIStore = create<UIState>((set) => ({
     set({ editorFontSize });
   },
 
+  setEditorLineHeight: (editorLineHeight) => {
+    safeSet(LINE_HEIGHT_KEY, editorLineHeight);
+    set({ editorLineHeight });
+  },
+
   setEditorWidth: (editorWidth) => {
     safeSet(WIDTH_KEY, editorWidth);
     set({ editorWidth });
+  },
+
+  resetAppearance: () => {
+    applyAccentToDom('indigo');
+    applySurfaceToDom('default');
+    safeSet(ACCENT_KEY, 'indigo');
+    safeSet(SURFACE_KEY, 'default');
+    safeSet(FONT_KEY, 'sans');
+    safeSet(FONT_SIZE_KEY, 'base');
+    safeSet(LINE_HEIGHT_KEY, 'relaxed');
+    safeSet(WIDTH_KEY, 'wide');
+    set({
+      accentColor: 'indigo',
+      surfaceTheme: 'default',
+      editorFont: 'sans',
+      editorFontSize: 'base',
+      editorLineHeight: 'relaxed',
+      editorWidth: 'wide',
+    });
   },
 
   toggleAutoSave: () =>

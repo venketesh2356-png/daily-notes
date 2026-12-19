@@ -16,6 +16,7 @@ import {
   DownloadIcon,
   KeyIcon,
   LogOutIcon,
+  PaletteIcon,
   ShieldIcon,
   TrashIcon,
   UploadIcon,
@@ -30,6 +31,7 @@ interface SettingsModalProps {
   onLogout: () => void;
   onAccountDeleted: () => void;
   onWorkspaceImported?: () => Promise<void>;
+  onOpenAppearance?: () => void;
 }
 
 export default function SettingsModal({
@@ -40,6 +42,7 @@ export default function SettingsModal({
   onLogout,
   onAccountDeleted,
   onWorkspaceImported,
+  onOpenAppearance,
 }: SettingsModalProps) {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -271,6 +274,33 @@ export default function SettingsModal({
         </div>
 
         <div className="p-6 space-y-6">
+          {onOpenAppearance && (
+            <section className="p-3.5 rounded-xl border border-indigo-200/80 dark:border-indigo-900/60 bg-indigo-50/60 dark:bg-indigo-950/30 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="h-8 w-8 rounded-lg bg-indigo-600/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                  <PaletteIcon size={16} />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                    Theme &amp; Typography Studio
+                  </div>
+                  <div className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                    Accent color, paper surfaces, font &amp; spacing
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenAppearance();
+                }}
+                className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium shrink-0"
+              >
+                Customize
+              </button>
+            </section>
+          )}
           {/* Storage & Fair Usage */}
           <section className="p-3.5 rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#0f1117] space-y-2">
             <div className="flex items-center justify-between gap-2 text-xs">

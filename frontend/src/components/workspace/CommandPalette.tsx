@@ -21,6 +21,7 @@ import {
   MaximizeIcon,
   MoonIcon,
   NetworkIcon,
+  PaletteIcon,
   PenToolIcon,
   PlusIcon,
   SaveIcon,
@@ -50,6 +51,7 @@ interface CommandPaletteProps {
   onCreateNote: (template?: NoteTemplate) => void;
   onOpenImportHtml: () => void;
   onOpenTemplateGallery?: () => void;
+  onOpenAppearance?: () => void;
   onOpenSettings?: () => void;
   onLogout: () => void;
   onOpenNote: (note: Note) => void;
@@ -62,6 +64,7 @@ function CommandPaletteDialog({
   onCreateNote,
   onOpenImportHtml,
   onOpenTemplateGallery,
+  onOpenAppearance,
   onOpenSettings,
   onLogout,
   onOpenNote,
@@ -142,6 +145,18 @@ function CommandPaletteDialog({
         icon: theme === 'dark' ? <SunIcon size={14} /> : <MoonIcon size={14} />,
         onSelect: () => toggleTheme(),
       },
+      ...(onOpenAppearance
+        ? [
+            {
+              id: 'act-appearance-studio',
+              section: 'Actions',
+              label: 'Open Theme & Typography Studio',
+              hint: 'Appearance',
+              icon: <PaletteIcon size={14} />,
+              onSelect: () => onOpenAppearance(),
+            },
+          ]
+        : []),
       {
         id: 'act-toggle-zen',
         section: 'Actions',
@@ -358,6 +373,7 @@ function CommandPaletteDialog({
     onCreateNote,
     onOpenImportHtml,
     onOpenTemplateGallery,
+    onOpenAppearance,
     onOpenSettings,
     onLogout,
     onOpenNote,

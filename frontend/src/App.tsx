@@ -9,6 +9,7 @@ import { remindersApi } from './api/reminders';
 import { tagsApi } from './api/tags';
 import { workspaceApi } from './api/workspace';
 import AmbientAudioDock from './components/workspace/AmbientAudioDock';
+import AppearanceStudioModal from './components/workspace/AppearanceStudioModal';
 import CalendarView from './components/workspace/CalendarView';
 import CanvasStudioView from './components/workspace/CanvasStudioView';
 import CommandHubView from './components/workspace/CommandHubView';
@@ -60,6 +61,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [importHtmlOpen, setImportHtmlOpen] = useState(false);
   const [templateGalleryOpen, setTemplateGalleryOpen] = useState(false);
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [splitOpen, setSplitOpen] = useState(false);
   const [splitNoteId, setSplitNoteId] = useState<number | null>(null);
   const [syncingOffline, setSyncingOffline] = useState(false);
@@ -808,6 +810,7 @@ export default function App() {
           onDeleteTag={handleDeleteTag}
           onOpenImportHtml={() => setImportHtmlOpen(true)}
           onOpenTemplateGallery={() => setTemplateGalleryOpen(true)}
+          onOpenAppearance={() => setAppearanceOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
           onLogout={handleLogout}
           isOnline={isOnline}
@@ -980,6 +983,7 @@ export default function App() {
               onBackMobile={() => setSelectedNoteId(null)}
               splitOpen={splitOpen}
               onToggleSplit={handleToggleSplit}
+              onOpenAppearance={() => setAppearanceOpen(true)}
             />
           </div>
 
@@ -1035,6 +1039,12 @@ export default function App() {
           await invalidateWorkspace();
           await queryClient.invalidateQueries({ queryKey: ['workspace'] });
         }}
+        onOpenAppearance={() => setAppearanceOpen(true)}
+      />
+
+      <AppearanceStudioModal
+        open={appearanceOpen}
+        onClose={() => setAppearanceOpen(false)}
       />
 
       <TemplateGalleryModal
@@ -1065,6 +1075,7 @@ export default function App() {
         onCreateNote={(tpl) => void handleCreateNote(tpl)}
         onOpenImportHtml={() => setImportHtmlOpen(true)}
         onOpenTemplateGallery={() => setTemplateGalleryOpen(true)}
+        onOpenAppearance={() => setAppearanceOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         onLogout={handleLogout}
         onOpenNote={(note) => {

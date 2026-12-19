@@ -86,6 +86,23 @@ export interface NoteStats {
 
 export type ThemeMode = 'light' | 'dark';
 
+export type AccentColor =
+  | 'indigo'
+  | 'violet'
+  | 'sky'
+  | 'emerald'
+  | 'amber'
+  | 'rose';
+
+export type SurfaceTheme =
+  | 'default'
+  | 'sepia'
+  | 'midnight'
+  | 'forest'
+  | 'nord';
+
+export type EditorLineHeight = 'compact' | 'relaxed' | 'airy';
+
 export type NavView =
   | 'hub'
   | 'today'

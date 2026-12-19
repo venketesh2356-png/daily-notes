@@ -19,6 +19,7 @@ import {
   LogOutIcon,
   MoonIcon,
   NetworkIcon,
+  PaletteIcon,
   PanelLeftIcon,
   PenToolIcon,
   PlusIcon,
@@ -60,6 +61,7 @@ interface SidebarProps {
   onDeleteTag: (id: number) => Promise<void>;
   onOpenImportHtml: () => void;
   onOpenTemplateGallery?: () => void;
+  onOpenAppearance?: () => void;
   onOpenSettings: () => void;
   onLogout: () => void;
   isOnline?: boolean;
@@ -81,6 +83,7 @@ export default function Sidebar({
   onDeleteTag,
   onOpenImportHtml,
   onOpenTemplateGallery,
+  onOpenAppearance,
   onOpenSettings,
   onLogout,
   isOnline = true,
@@ -188,6 +191,16 @@ export default function Sidebar({
         </div>
 
         <div className="flex items-center gap-0.5 shrink-0">
+          {onOpenAppearance && (
+            <button
+              type="button"
+              onClick={onOpenAppearance}
+              title="Theme & Typography Studio"
+              className="p-1.5 rounded-md text-zinc-500 hover:text-indigo-600 dark:text-zinc-400 dark:hover:text-indigo-400 hover:bg-zinc-200/60 dark:hover:bg-zinc-800 transition-colors"
+            >
+              <PaletteIcon size={14} />
+            </button>
+          )}
           <button
             type="button"
             onClick={toggleTheme}

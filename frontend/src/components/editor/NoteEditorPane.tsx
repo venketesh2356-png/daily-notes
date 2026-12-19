@@ -24,6 +24,7 @@ import {
   getEncryptedHint,
   isEncryptedContent,
 } from '../../utils/noteCrypto';
+import { exportNoteToPdf } from '../../utils/pdfExport';
 import MarkdownPreview from './MarkdownPreview';
 import ChecklistPanel from './ChecklistPanel';
 import BacklinksPanel from './BacklinksPanel';
@@ -69,8 +70,10 @@ import {
   MaximizeIcon,
   MinimizeIcon,
   MinusIcon,
+  PaletteIcon,
   PinIcon,
   PlusIcon,
+  PrinterIcon,
   QuoteIcon,
   RotateCcwIcon,
   SaveIcon,
@@ -142,6 +145,7 @@ interface NoteEditorPaneProps {
   onBackMobile?: () => void;
   splitOpen?: boolean;
   onToggleSplit?: () => void;
+  onOpenAppearance?: () => void;
 }
 
 export default function NoteEditorPane({
@@ -164,6 +168,7 @@ export default function NoteEditorPane({
   onBackMobile,
   splitOpen = false,
   onToggleSplit,
+  onOpenAppearance,
 }: NoteEditorPaneProps) {
   const {
     editorMode,
@@ -172,8 +177,11 @@ export default function NoteEditorPane({
     setEditorFont,
     editorFontSize,
     setEditorFontSize,
+    editorLineHeight,
+    setEditorLineHeight,
     editorWidth,
     setEditorWidth,
+    accentColor,
     autoSaveEnabled,
     toggleAutoSave,
     spellCheckEnabled,
@@ -936,6 +944,34 @@ export default function NoteEditorPane({
                   </div>
                 </div>
 
+                <div>
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">
+                    Line Spacing
+                  </div>
+                  <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-zinc-100 dark:bg-[#0f1117]">
+                    {(
+                      [
+                        { id: 'compact', label: 'Compact' },
+                        { id: 'relaxed', label: 'Relaxed' },
+                        { id: 'airy', label: 'Airy' },
+                      ] as const
+                    ).map((lh) => (
+                      <button
+                        key={lh.id}
+                        type="button"
+                        onClick={() => setEditorLineHeight(lh.id)}
+                        className={`py-1 rounded-md text-[11px] font-medium ${
+                          editorLineHeight === lh.id
+                            ? 'bg-white dark:bg-[#232736] text-zinc-900 dark:text-zinc-100 shadow-xs'
+                            : 'text-zinc-500 dark:text-zinc-400'
+                        }`}
+                      >
+                        {lh.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 <div className="pt-2 border-t border-zinc-200/80 dark:border-zinc-800 space-y-1">
                   <ToggleSwitch
                     checked={editorWidth === 'wide'}
@@ -962,6 +998,20 @@ export default function NoteEditorPane({
                     hint="Shortcut: ⌘⇧F"
                   />
                 </div>
+
+                {onOpenAppearance && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowTypographyPopover(false);
+                      onOpenAppearance();
+                    }}
+                    className="w-full py-1.5 px-2.5 rounded-lg border border-indigo-200 dark:border-indigo-800/70 bg-indigo-50/70 dark:bg-indigo-950/35 text-indigo-700 dark:text-indigo-300 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-indigo-100 dark:hover:bg-indigo-950/60"
+                  >
+                    <PaletteIcon size={13} />
+                    Open Theme &amp; Typography Studio
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -1202,6 +1252,38 @@ export default function NoteEditorPane({
                 className="p-1.5 rounded-md text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
               >
                 <DownloadIcon size={15} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (isLockedView) {
+                    toast.error('Unlock this note before exporting to PDF.');
+                    return;
+                  }
+                  exportNoteToPdf({
+                    title: title || note.title,
+                    icon: note.icon,
+                    content,
+                    folderName: note.folder?.name ?? null,
+                    noteDate: note.noteDate,
+                    tags: note.tags.map((nt) => nt.tag.name),
+                    checklistItems,
+                    font: editorFont,
+                    fontSize: editorFontSize,
+                    lineHeight: editorLineHeight,
+                    accentColor,
+                    isHtmlDoc,
+                  });
+                }}
+                title={isLockedView ? 'Unlock note before PDF export' : 'Export clean PDF / Print'}
+                className={`p-1.5 rounded-md transition-colors ${
+                  isLockedView
+                    ? 'text-zinc-300 dark:text-zinc-600'
+                    : 'text-zinc-500 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                }`}
+              >
+                <PrinterIcon size={15} />
               </button>
 
               <button
@@ -1851,9 +1933,15 @@ export default function NoteEditorPane({
                 ? 'text-base'
                 : 'text-sm'
             }
-            widthClass={
+            widthClass={`${
               editorWidth === 'narrow' ? 'max-w-3xl mx-auto w-full' : 'w-full'
-            }
+            } ${
+              editorLineHeight === 'compact'
+                ? 'leading-snug'
+                : editorLineHeight === 'airy'
+                ? 'leading-loose'
+                : 'leading-relaxed'
+            }`}
             onChangeMarkdown={(md) => handleContentChange(md)}
             onUploadImage={(file) => uploadsApi.uploadFile(file)}
             onManualSave={() => void flushPendingSave()}
@@ -1872,7 +1960,13 @@ export default function NoteEditorPane({
                   }
                   onKeyDown={handleEditorKeyDown}
                   placeholder="Write in Markdown... Type / for slash commands, [[Note]] for wiki-links, :::toggle for collapsible blocks."
-                  className={`flex-1 resize-none bg-transparent px-6 py-4 leading-relaxed text-zinc-800 dark:text-zinc-200 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none ${
+                  className={`flex-1 resize-none bg-transparent px-6 py-4 text-zinc-800 dark:text-zinc-200 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none ${
+                    editorLineHeight === 'compact'
+                      ? 'leading-snug'
+                      : editorLineHeight === 'airy'
+                      ? 'leading-loose'
+                      : 'leading-relaxed'
+                  } ${
                     editorWidth === 'narrow' ? 'max-w-3xl mx-auto w-full' : 'w-full'
                   } ${
                     editorFont === 'serif'
@@ -1918,6 +2012,12 @@ export default function NoteEditorPane({
                     : editorFont === 'mono'
                     ? 'font-mono'
                     : 'font-sans'
+                } ${
+                  editorLineHeight === 'compact'
+                    ? 'leading-snug'
+                    : editorLineHeight === 'airy'
+                    ? 'leading-loose'
+                    : 'leading-relaxed'
                 }`}
               >
                 <MarkdownPreview

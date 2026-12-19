@@ -3,6 +3,91 @@
 @tailwind utilities;
 
 @layer base {
+  :root,
+  [data-accent="indigo"] {
+    --dn-accent-50: 238 242 255;
+    --dn-accent-100: 224 231 255;
+    --dn-accent-200: 199 210 254;
+    --dn-accent-300: 165 180 252;
+    --dn-accent-400: 129 140 248;
+    --dn-accent-500: 99 102 241;
+    --dn-accent-600: 79 70 229;
+    --dn-accent-700: 67 56 202;
+    --dn-accent-800: 55 48 163;
+    --dn-accent-900: 49 46 129;
+    --dn-accent-950: 30 27 75;
+  }
+
+  [data-accent="violet"] {
+    --dn-accent-50: 245 243 255;
+    --dn-accent-100: 237 233 254;
+    --dn-accent-200: 221 214 254;
+    --dn-accent-300: 196 181 253;
+    --dn-accent-400: 167 139 250;
+    --dn-accent-500: 139 92 246;
+    --dn-accent-600: 124 58 237;
+    --dn-accent-700: 109 40 217;
+    --dn-accent-800: 91 33 182;
+    --dn-accent-900: 76 29 149;
+    --dn-accent-950: 46 16 101;
+  }
+
+  [data-accent="sky"] {
+    --dn-accent-50: 240 249 255;
+    --dn-accent-100: 224 242 254;
+    --dn-accent-200: 186 230 253;
+    --dn-accent-300: 125 211 252;
+    --dn-accent-400: 56 189 248;
+    --dn-accent-500: 14 165 233;
+    --dn-accent-600: 2 132 199;
+    --dn-accent-700: 3 105 161;
+    --dn-accent-800: 7 89 133;
+    --dn-accent-900: 12 74 110;
+    --dn-accent-950: 8 47 73;
+  }
+
+  [data-accent="emerald"] {
+    --dn-accent-50: 236 253 245;
+    --dn-accent-100: 209 250 229;
+    --dn-accent-200: 167 243 208;
+    --dn-accent-300: 110 231 183;
+    --dn-accent-400: 52 211 153;
+    --dn-accent-500: 16 185 129;
+    --dn-accent-600: 5 150 105;
+    --dn-accent-700: 4 120 87;
+    --dn-accent-800: 6 95 70;
+    --dn-accent-900: 6 78 59;
+    --dn-accent-950: 2 44 34;
+  }
+
+  [data-accent="amber"] {
+    --dn-accent-50: 255 251 235;
+    --dn-accent-100: 254 243 199;
+    --dn-accent-200: 253 230 138;
+    --dn-accent-300: 252 211 77;
+    --dn-accent-400: 251 191 36;
+    --dn-accent-500: 245 158 11;
+    --dn-accent-600: 217 119 6;
+    --dn-accent-700: 180 83 9;
+    --dn-accent-800: 146 64 14;
+    --dn-accent-900: 120 53 15;
+    --dn-accent-950: 69 26 3;
+  }
+
+  [data-accent="rose"] {
+    --dn-accent-50: 255 241 242;
+    --dn-accent-100: 255 228 230;
+    --dn-accent-200: 254 205 211;
+    --dn-accent-300: 253 164 175;
+    --dn-accent-400: 251 113 133;
+    --dn-accent-500: 244 63 94;
+    --dn-accent-600: 225 29 72;
+    --dn-accent-700: 190 18 60;
+    --dn-accent-800: 159 18 57;
+    --dn-accent-900: 136 19 55;
+    --dn-accent-950: 76 5 25;
+  }
+
   html,
   body,
   #root {
@@ -30,6 +115,99 @@
 
   *::-webkit-scrollbar-thumb:hover {
     background-color: rgba(113, 113, 122, 0.45);
+  }
+}
+
+/* Paper & ambient surface themes (light mode) */
+html[data-surface="sepia"]:not(.dark) body,
+html[data-surface="sepia"]:not(.dark) .bg-white {
+  background-color: #fbf6ec !important;
+}
+html[data-surface="sepia"]:not(.dark) .bg-\[\#f7f8fa\] {
+  background-color: #f3ecdd !important;
+}
+html[data-surface="sepia"]:not(.dark) .border-zinc-200\/80,
+html[data-surface="sepia"]:not(.dark) .border-zinc-200\/70 {
+  border-color: rgba(180, 155, 118, 0.35) !important;
+}
+
+html[data-surface="midnight"]:not(.dark) body,
+html[data-surface="midnight"]:not(.dark) .bg-white {
+  background-color: #f4f7fb !important;
+}
+html[data-surface="midnight"]:not(.dark) .bg-\[\#f7f8fa\] {
+  background-color: #e8eef7 !important;
+}
+
+html[data-surface="forest"]:not(.dark) body,
+html[data-surface="forest"]:not(.dark) .bg-white {
+  background-color: #f4f8f4 !important;
+}
+html[data-surface="forest"]:not(.dark) .bg-\[\#f7f8fa\] {
+  background-color: #e9f1ea !important;
+}
+
+html[data-surface="nord"]:not(.dark) body,
+html[data-surface="nord"]:not(.dark) .bg-white {
+  background-color: #f5f7fa !important;
+}
+html[data-surface="nord"]:not(.dark) .bg-\[\#f7f8fa\] {
+  background-color: #ebeff5 !important;
+}
+
+/* Paper & ambient surface themes (dark mode) */
+html.dark[data-surface="sepia"] body,
+html.dark[data-surface="sepia"] .dark\:bg-\[\#0f1117\] {
+  background-color: #191512 !important;
+}
+html.dark[data-surface="sepia"] .dark\:bg-\[\#13151d\],
+html.dark[data-surface="sepia"] .dark\:bg-\[\#11131b\] {
+  background-color: #1f1a15 !important;
+}
+html.dark[data-surface="sepia"] .dark\:bg-\[\#161922\] {
+  background-color: #251f19 !important;
+}
+
+html.dark[data-surface="midnight"] body,
+html.dark[data-surface="midnight"] .dark\:bg-\[\#0f1117\] {
+  background-color: #0b1120 !important;
+}
+html.dark[data-surface="midnight"] .dark\:bg-\[\#13151d\],
+html.dark[data-surface="midnight"] .dark\:bg-\[\#11131b\] {
+  background-color: #0f172a !important;
+}
+html.dark[data-surface="midnight"] .dark\:bg-\[\#161922\] {
+  background-color: #152036 !important;
+}
+
+html.dark[data-surface="forest"] body,
+html.dark[data-surface="forest"] .dark\:bg-\[\#0f1117\] {
+  background-color: #0e1612 !important;
+}
+html.dark[data-surface="forest"] .dark\:bg-\[\#13151d\],
+html.dark[data-surface="forest"] .dark\:bg-\[\#11131b\] {
+  background-color: #131e18 !important;
+}
+html.dark[data-surface="forest"] .dark\:bg-\[\#161922\] {
+  background-color: #19261f !important;
+}
+
+html.dark[data-surface="nord"] body,
+html.dark[data-surface="nord"] .dark\:bg-\[\#0f1117\] {
+  background-color: #242933 !important;
+}
+html.dark[data-surface="nord"] .dark\:bg-\[\#13151d\],
+html.dark[data-surface="nord"] .dark\:bg-\[\#11131b\] {
+  background-color: #2e3440 !important;
+}
+html.dark[data-surface="nord"] .dark\:bg-\[\#161922\] {
+  background-color: #343b49 !important;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
   }
 }
 
