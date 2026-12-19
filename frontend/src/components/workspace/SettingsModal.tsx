@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { authApi, downloadRecoveryKeyFile } from '../../api/auth';
 import type { Folder, User } from '../../types';
 import { formatByteSize } from '../../utils/htmlImport';
+import GoogleDriveSyncSection from './GoogleDriveSyncSection';
 import {
   importMarkdownFiles,
   parseBackupJson,
@@ -374,6 +375,9 @@ export default function SettingsModal({
               Images are auto-compressed to WebP · Trash auto-purges after 30 days
             </p>
           </section>
+
+          {/* Bring Your Own Google Drive Sync */}
+          <GoogleDriveSyncSection onWorkspaceImported={onWorkspaceImported} />
 
           {/* Change Password */}
           <section className="space-y-3">

@@ -183,7 +183,7 @@ function CommandPaletteDialog({
       {
         id: 'act-all-tools-guide',
         section: 'Actions',
-        label: 'Browse All-Tools Guide & Examples (32 Guides)',
+        label: 'Browse All-Tools Guide & Examples (33 Guides)',
         hint: 'Help',
         icon: <BookOpenIcon size={14} />,
         onSelect: () => openToolGuide('catalog'),

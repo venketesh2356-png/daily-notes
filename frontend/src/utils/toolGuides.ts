@@ -7,6 +7,7 @@ export type ToolGuideId =
   | 'html-files'
   | 'templates-import'
   | 'cloud-files'
+  | 'google-drive'
   | 'encryption-share'
   | 'knowledge-graph'
   | 'split-screen'
@@ -227,7 +228,7 @@ export const TOOL_GUIDES: ToolGuideEntry[] = [
     title: 'Cloud Files & PDF Vault',
     emoji: '☁️',
     tagline: 'Personal Cloudflare R2 file vault for PDFs, receipts, images, CSVs, and office documents.',
-    whenToUse: 'Store reference PDFs, scanned bills, screenshots, spreadsheets, or ZIP archives (up to 10 MB per file).',
+    whenToUse: 'Store reference PDFs, scanned bills, screenshots, spreadsheets, or ZIP archives (up to 2 MB free / 10 MB admin, images auto-compressed to WebP).',
     howToSteps: [
       'Click "Upload File" or drag-and-drop PDFs, images, docs, or spreadsheets into the Vault.',
       'Filter files by category pills (All, Documents, Images, PDFs, Note Media) or search by name.',
@@ -246,7 +247,35 @@ export const TOOL_GUIDES: ToolGuideEntry[] = [
       { name: 'Inline Preview & Copy URL', desc: 'View images/PDFs immediately or copy the direct URL to paste into any note.' },
       { name: 'Note Media Tracking', desc: 'Images uploaded inside notes automatically appear here so you never lose them.' },
     ],
-    proTip: 'You have 50 MB free quota per account (unlimited for admin accounts), with a built-in global R2 safety cap.',
+    proTip: 'Free accounts get 15 MB on Cloudflare R2 (admin accounts are unlimited). Need more space? Switch to the "My Google Drive (15 GB Free)" tab right at the top!',
+    navView: 'files',
+  },
+  {
+    id: 'google-drive',
+    category: 'Storage & Privacy',
+    title: 'My Google Drive (15 GB Free)',
+    emoji: '🟢',
+    tagline: 'Bring your own Google Drive to store files (up to 50 MB each) and workspace backups with zero server quota used.',
+    whenToUse: 'Use when you want to upload larger PDFs, videos, ZIPs, images, or automatic JSON snapshots into your own private 15 GB Google Drive.',
+    howToSteps: [
+      'Open Cloud Files → "My Google Drive (15 GB Free)" tab (or Settings → My Google Drive).',
+      'Click "Connect Google Drive" (or add a free Google OAuth Client ID once if prompted).',
+      'Upload or drag-and-drop any file up to 50 MB — images are auto-compressed to WebP to save your Drive space.',
+      'In Settings, click "Sync Workspace to Drive" anytime to save a latest sync + dated snapshot you can restore on any device.',
+    ],
+    example: {
+      title: 'Offloading Large PDFs & Backups',
+      scenario: 'You have 40 MB of scanned tax PDFs and want a weekly workspace backup.',
+      sample: 'Connect Google Drive → Upload tax-pdfs/ to "Daily Notes OS/Files" → Click "Sync Workspace to Drive"',
+      outcome: 'Files live safely in your own Google Drive using 0 MB of Cloudflare R2 quota.',
+    },
+    subTools: [
+      { name: 'Private drive.file Scope', desc: 'Daily Notes can only view and manage files inside its own "Daily Notes OS" folder.' },
+      { name: '50 MB Direct Browser Uploads', desc: 'Uploads straight from your browser to Google Drive with automatic WebP compression.' },
+      { name: 'Authenticated Inline Preview', desc: 'Preview private Drive images and PDFs safely inside the app without making them public.' },
+      { name: '1-Click Workspace Sync & Restore', desc: 'Save daily-notes-sync-latest.json + dated snapshots and merge-restore anytime.' },
+    ],
+    proTip: 'You can revoke access anytime from Settings → Disconnect or directly in your Google Account security settings.',
     navView: 'files',
   },
   {

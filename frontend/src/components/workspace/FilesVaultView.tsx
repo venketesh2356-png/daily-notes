@@ -10,7 +10,9 @@ import {
   type CloudFile,
 } from '../../api/files';
 import { formatByteSize } from '../../utils/htmlImport';
+import { isDriveConnected } from '../../utils/googleDrive';
 import { ToolGuideButton } from '../ui/ToolGuide';
+import GoogleDriveFilesPane from './GoogleDriveFilesPane';
 import {
   CloudIcon,
   CopyIcon,
@@ -85,6 +87,10 @@ export default function FilesVaultView({ onSaveToNote }: FilesVaultViewProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [storageTab, setStorageTab] = useState<'r2' | 'gdrive'>('r2');
+  const [driveConnected, setDriveConnected] = useState<boolean>(() =>
+    isDriveConnected()
+  );
   const [search, setSearch] = useState('');
   const [layout, setLayout] = useState<'grid' | 'list'>('grid');
   const [uploadCategory, setUploadCategory] = useState<string>('auto');
@@ -261,8 +267,8 @@ export default function FilesVaultView({ onSaveToNote }: FilesVaultViewProps) {
       }}
       onDrop={handleDrop}
     >
-      {/* Drag Overlay */}
-      {dragging && (
+      {/* Drag Overlay (R2 tab only) */}
+      {storageTab === 'r2' && dragging && (
         <div className="absolute inset-0 z-40 bg-indigo-600/15 dark:bg-indigo-500/20 backdrop-blur-xs border-2 border-dashed border-indigo-500 flex items-center justify-center pointer-events-none">
           <div className="rounded-2xl bg-white dark:bg-[#161922] px-8 py-6 shadow-2xl text-center space-y-2 border border-indigo-200 dark:border-indigo-800">
             <CloudIcon size={32} className="mx-auto text-indigo-600 dark:text-indigo-400" />
@@ -345,7 +351,9 @@ export default function FilesVaultView({ onSaveToNote }: FilesVaultViewProps) {
             value={uploadCategory}
             onChange={(e) => setUploadCategory(e.target.value)}
             title="Upload category"
-            className="px-2 py-1.5 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#0f1117] text-zinc-800 dark:text-zinc-200"
+            className={`${
+              storageTab === 'gdrive' ? 'hidden' : ''
+            } px-2 py-1.5 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#0f1117] text-zinc-800 dark:text-zinc-200`}
           >
             <option value="auto">Auto category</option>
             {FILE_CATEGORIES.map((c) => (
@@ -367,18 +375,73 @@ export default function FilesVaultView({ onSaveToNote }: FilesVaultViewProps) {
               }
             }}
           />
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={uploading}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs disabled:opacity-50"
-          >
-            <UploadIcon size={13} />
-            <span>{uploading ? 'Uploading...' : 'Upload Files'}</span>
-          </button>
+          {storageTab === 'r2' && (
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploading}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs disabled:opacity-50"
+            >
+              <UploadIcon size={13} />
+              <span>{uploading ? 'Uploading...' : 'Upload Files'}</span>
+            </button>
+          )}
         </div>
       </header>
 
+      {/* Storage Provider Switcher */}
+      <div className="px-4 sm:px-6 py-2 border-b border-zinc-200/70 dark:border-zinc-800/70 bg-white dark:bg-[#13151d] flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="inline-flex items-center p-0.5 rounded-xl bg-zinc-100 dark:bg-[#0f1117] border border-zinc-200/70 dark:border-zinc-800">
+          <button
+            type="button"
+            onClick={() => setStorageTab('r2')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-medium transition-colors ${
+              storageTab === 'r2'
+                ? 'bg-white dark:bg-[#232736] text-indigo-700 dark:text-indigo-300 shadow-xs'
+                : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
+            }`}
+          >
+            <span>Cloudflare R2</span>
+            <span className="text-[10px] font-mono opacity-75">
+              {formatByteSize(totalBytes)}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setStorageTab('gdrive')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-medium transition-colors ${
+              storageTab === 'gdrive'
+                ? 'bg-white dark:bg-[#232736] text-emerald-700 dark:text-emerald-300 shadow-xs'
+                : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
+            }`}
+          >
+            {driveConnected && (
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+            )}
+            <span>My Google Drive (15 GB Free)</span>
+          </button>
+        </div>
+
+        {storageTab === 'r2' && totalBytes > 10 * 1024 * 1024 && (
+          <button
+            type="button"
+            onClick={() => setStorageTab('gdrive')}
+            className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400 hover:underline"
+          >
+            Need more space? Switch to My Google Drive (15 GB free) →
+          </button>
+        )}
+      </div>
+
+      {storageTab === 'gdrive' ? (
+        <GoogleDriveFilesPane
+          search={search}
+          layout={layout}
+          onSaveToNote={onSaveToNote}
+          onConnectionChange={setDriveConnected}
+        />
+      ) : (
+        <>
       {/* Upload progress bar */}
       {uploadStatus && (
         <div className="px-6 py-2 bg-indigo-50 dark:bg-indigo-950/40 border-b border-indigo-200/80 dark:border-indigo-900/60 text-xs font-medium text-indigo-700 dark:text-indigo-300 shrink-0">
@@ -817,6 +880,8 @@ export default function FilesVaultView({ onSaveToNote }: FilesVaultViewProps) {
             </div>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

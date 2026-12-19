@@ -45,6 +45,7 @@ export interface AuthConfigResponse {
   publicSignupEnabled: boolean;
   inviteCodeRequired: boolean;
   turnstileSiteKey?: string | null;
+  googleClientId?: string | null;
 }
 
 export interface RegisterExtras {

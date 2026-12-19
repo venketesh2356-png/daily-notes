@@ -375,6 +375,7 @@ export default {
             publicSignupEnabled: env.PUBLIC_SIGNUP_ENABLED !== "false",
             inviteCodeRequired: Boolean(env.INVITE_CODE && env.INVITE_CODE.trim()),
             turnstileSiteKey: env.TURNSTILE_SITE_KEY?.trim() || null,
+            googleClientId: env.GOOGLE_CLIENT_ID?.trim() || null,
           },
           200,
           cors

@@ -9,6 +9,7 @@ export interface WorkerEnv extends Cloudflare.Env {
   TURNSTILE_SITE_KEY?: string;
   TURNSTILE_SECRET_KEY?: string;
   MAX_TOTAL_USERS?: string;
+  GOOGLE_CLIENT_ID?: string;
   R2_ACCOUNT_ID?: string;
   R2_ACCESS_KEY_ID?: string;
   R2_SECRET_ACCESS_KEY?: string;
