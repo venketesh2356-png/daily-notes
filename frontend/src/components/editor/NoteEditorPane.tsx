@@ -25,6 +25,7 @@ import {
   isEncryptedContent,
 } from '../../utils/noteCrypto';
 import { exportNoteToPdf } from '../../utils/pdfExport';
+import { countKeywordOccurrences } from '../../utils/keywordSearch';
 import MarkdownPreview from './MarkdownPreview';
 import ChecklistPanel from './ChecklistPanel';
 import BacklinksPanel from './BacklinksPanel';
@@ -78,6 +79,7 @@ import {
   QuoteIcon,
   RotateCcwIcon,
   SaveIcon,
+  SearchIcon,
   ShareIcon,
   SmileIcon,
   SparklesIcon,
@@ -189,6 +191,9 @@ export default function NoteEditorPane({
     toggleSpellCheck,
     zenMode,
     toggleZenMode,
+    highlightKeyword,
+    setHighlightKeyword,
+    setView,
   } = useUIStore();
 
   const [syncedNoteId, setSyncedNoteId] = useState<number | null>(null);
@@ -1890,6 +1895,53 @@ export default function NoteEditorPane({
         )}
       </div>
 
+      {/* Keyword Search Highlight Banner */}
+      {highlightKeyword.trim() && !isLockedView && !isHtmlDoc && (() => {
+        const kw = highlightKeyword.trim();
+        const cnt = countKeywordOccurrences(
+          `${activeTitle}\n${activeContent}\n${activeChecklist.map((c) => c.text).join('\n')}`,
+          kw
+        );
+        return (
+          <div className="px-4 py-1.5 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200/80 dark:border-amber-900/60 flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
+            <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200 min-w-0">
+              <SearchIcon size={12} className="shrink-0 text-amber-600 dark:text-amber-400" />
+              <span className="truncate">
+                Keyword:{' '}
+                <strong className="font-semibold">&ldquo;{kw}&rdquo;</strong> ·{' '}
+                {cnt} {cnt === 1 ? 'match' : 'matches'} in this note
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {editorMode !== 'preview' && cnt > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setEditorMode('preview')}
+                  className="px-2 py-0.5 rounded bg-amber-200/80 dark:bg-amber-800/60 text-amber-950 dark:text-amber-100 hover:bg-amber-300/80 dark:hover:bg-amber-700/60 font-medium transition-colors"
+                >
+                  Highlight in Preview
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setView('search')}
+                className="px-2 py-0.5 rounded border border-amber-300/90 dark:border-amber-800 text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/40 font-medium transition-colors"
+              >
+                ← Back to Search
+              </button>
+              <button
+                type="button"
+                onClick={() => setHighlightKeyword('')}
+                title="Clear keyword highlight"
+                className="p-0.5 rounded text-amber-700 dark:text-amber-300 hover:bg-amber-200/60 dark:hover:bg-amber-800/50 transition-colors"
+              >
+                <XIcon size={12} />
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Editor & Preview Area */}
       <div className="flex-1 min-h-0 flex overflow-hidden relative">
         {isLockedView ? (
@@ -2071,6 +2123,7 @@ export default function NoteEditorPane({
                   content={activeContent}
                   onToggleTask={isReadOnly ? undefined : handleToggleMarkdownTask}
                   onOpenWikiLink={onOpenOrCreateWikiLink}
+                  highlightQuery={highlightKeyword.trim() || undefined}
                 />
               </div>
             </div>

@@ -2,6 +2,7 @@ import type { NavView } from '../types';
 
 export type ToolGuideId =
   | 'hub'
+  | 'keyword-search'
   | 'notes-editor'
   | 'html-files'
   | 'templates-import'
@@ -102,6 +103,36 @@ export const TOOL_GUIDES: ToolGuideEntry[] = [
     ],
     proTip: 'Press ⌘K (Ctrl+K on Windows) from anywhere in the app to search or jump to any tool instantly.',
     navView: 'hub',
+  },
+  {
+    id: 'keyword-search',
+    category: 'Core Workspace',
+    title: 'Global Keyword Search',
+    emoji: '🔎',
+    tagline: 'Find every note, journal, HTML file, or checklist where a keyword or phrase is mentioned.',
+    whenToUse: 'Use whenever you remember a word, person, client, or number and want to see every place it appears across your entire workspace.',
+    howToSteps: [
+      'Click "Keyword Search" in the sidebar or press ⌘⇧K (Ctrl+Shift+K) from anywhere.',
+      'Type any keyword or phrase — live results list every matching note with exact mention counts.',
+      'Use Scope (All / Notes & Journals / HTML Files), Notebook, Tag, and Sort filters to narrow results.',
+      'Click any highlighted line or "Open Note" to jump straight in with an in-note highlight banner.',
+    ],
+    example: {
+      title: 'Tracing a Client Across Months',
+      scenario: 'You want every meeting note, journal entry, and checklist mentioning "Invoice #402".',
+      sample: 'Type: Invoice #402 → Toggle "Include Archived" ON',
+      outcome: 'Lists every note and HTML report mentioning Invoice #402 with highlighted line excerpts and a 1-click "Highlight in Preview" view.',
+    },
+    subTools: [
+      { name: 'Scope Pills', desc: 'Filter between All, Notes & Journals only, or saved HTML Files only.' },
+      { name: 'Notebook & Tag Filters', desc: 'Narrow results to a single notebook, Unfiled notes, or a specific #tag.' },
+      { name: 'Case Sensitive & Whole Word', desc: 'Match exact capitalization (Aa) or complete words only.' },
+      { name: 'Include Archived', desc: 'Expand your search to also scan archived notes from the cloud.' },
+      { name: 'Expandable Excerpts', desc: 'Preview matching lines inline and expand to inspect every single mention.' },
+      { name: 'In-Note Highlight Banner', desc: 'Shows exact match count inside the opened note with 1-click Preview highlighting.' },
+    ],
+    proTip: 'Press ⌘⇧K anytime to jump straight to Keyword Search — or type in ⌘K and pick "Search across all notes & journals".',
+    navView: 'search',
   },
   {
     id: 'notes-editor',

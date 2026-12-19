@@ -19,6 +19,7 @@ import FinanceView from './components/workspace/FinanceView';
 import GuidedTourOverlay from './components/workspace/GuidedTourOverlay';
 import ImportHtmlModal from './components/workspace/ImportHtmlModal';
 import InsightsView from './components/workspace/InsightsView';
+import KeywordSearchView from './components/workspace/KeywordSearchView';
 import KnowledgeGraphView from './components/workspace/KnowledgeGraphView';
 import MobileBottomNav from './components/workspace/MobileBottomNav';
 import NoteEditorPane from './components/editor/NoteEditorPane';
@@ -99,6 +100,7 @@ export default function App() {
     toggleZenMode,
     setZenMode,
     setEditorMode,
+    setHighlightKeyword,
   } = useUIStore();
 
   // Verify stored token on mount and listen for 401 unauthorized events
@@ -149,11 +151,16 @@ export default function App() {
     };
   }, [authToken, user, queryClient]);
 
-  // Global keyboard shortcuts: Cmd/Ctrl+K (Command Palette), Cmd/Ctrl+\ (Sidebar), Cmd/Ctrl+Shift+F (Zen Mode)
+  // Global keyboard shortcuts: Cmd/Ctrl+K (Command Palette), Cmd/Ctrl+Shift+K (Keyword Search), Cmd/Ctrl+\ (Sidebar), Cmd/Ctrl+Shift+F (Zen Mode)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const isMod = e.metaKey || e.ctrlKey;
-      if (isMod && e.key.toLowerCase() === 'k') {
+      if (isMod && e.shiftKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandPaletteOpen(false);
+        setZenMode(false);
+        setView('search');
+      } else if (isMod && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setCommandPaletteOpen(!commandPaletteOpen);
       } else if (isMod && e.key === '\\') {
@@ -166,7 +173,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [commandPaletteOpen, setCommandPaletteOpen, toggleSidebar, toggleZenMode]);
+  }, [commandPaletteOpen, setCommandPaletteOpen, setView, setZenMode, toggleSidebar, toggleZenMode]);
 
   const isAuthenticated = Boolean(authToken && user);
 
@@ -224,6 +231,7 @@ export default function App() {
 
   const isOsFullView =
     activeView === 'hub' ||
+    activeView === 'search' ||
     activeView === 'files' ||
     activeView === 'board' ||
     activeView === 'canvas' ||
@@ -825,6 +833,7 @@ export default function App() {
     setSplitNoteId(null);
     setTourOpen(false);
     setZenMode(false);
+    setHighlightKeyword('');
     queryClient.clear();
     void clearAllOfflineData();
   };
@@ -933,6 +942,24 @@ export default function App() {
           onStartTour={handleStartTour}
           onLogout={handleLogout}
           onSaveToNote={handleSaveToolToNote}
+        />
+      ) : activeView === 'search' && !zenMode ? (
+        <KeywordSearchView
+          notes={allActiveNotes}
+          folders={folders}
+          tags={tags}
+          onOpenNote={(note, kw) => {
+            setHighlightKeyword(kw);
+            setView(
+              isHtmlDocument(note.content)
+                ? 'html'
+                : note.isArchived
+                  ? 'archived'
+                  : 'all'
+            );
+            setSelectedNoteId(note.id);
+          }}
+          onOpenSplitNote={handleOpenSplitNote}
         />
       ) : activeView === 'files' && !zenMode ? (
         <FilesVaultView onSaveToNote={handleSaveToolToNote} />

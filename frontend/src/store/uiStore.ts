@@ -166,6 +166,8 @@ interface UIState {
   activeTagId: number | null;
   selectedNoteId: number | null;
   searchQuery: string;
+  keywordSearchQuery: string;
+  highlightKeyword: string;
   sortBy: SortOption;
   editorMode: EditorMode;
   commandPaletteOpen: boolean;
@@ -199,6 +201,8 @@ interface UIState {
   ) => void;
   setSelectedNoteId: (id: number | null) => void;
   setSearchQuery: (q: string) => void;
+  setKeywordSearchQuery: (q: string) => void;
+  setHighlightKeyword: (q: string) => void;
   setSortBy: (sort: SortOption) => void;
   setEditorMode: (mode: EditorMode) => void;
   setCommandPaletteOpen: (open: boolean) => void;
@@ -241,6 +245,8 @@ export const useUIStore = create<UIState>((set) => ({
   activeTagId: null,
   selectedNoteId: null,
   searchQuery: '',
+  keywordSearchQuery: '',
+  highlightKeyword: '',
   sortBy: getInitialSort(),
   editorMode: getInitialEditorMode(),
   commandPaletteOpen: false,
@@ -306,6 +312,10 @@ export const useUIStore = create<UIState>((set) => ({
   setSelectedNoteId: (id) => set({ selectedNoteId: id }),
 
   setSearchQuery: (searchQuery) => set({ searchQuery }),
+
+  setKeywordSearchQuery: (keywordSearchQuery) => set({ keywordSearchQuery }),
+
+  setHighlightKeyword: (highlightKeyword) => set({ highlightKeyword }),
 
   setSortBy: (sortBy) => {
     safeSet(SORT_KEY, sortBy);

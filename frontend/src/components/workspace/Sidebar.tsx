@@ -328,6 +328,7 @@ export default function Sidebar({
         {/* Core Views */}
         <div className="space-y-0.5">
           {renderPrimaryNav('hub', 'Command Hub', <HomeIcon size={14} />)}
+          {renderPrimaryNav('search', 'Keyword Search', <SearchIcon size={14} />)}
           {renderPrimaryNav('today', 'Today', <SparklesIcon size={14} />, stats?.today)}
           {renderPrimaryNav('all', 'All Notes', <FileTextIcon size={14} />, stats?.all)}
           {renderPrimaryNav('html', 'HTML Files', <GlobeIcon size={14} />, stats?.html)}

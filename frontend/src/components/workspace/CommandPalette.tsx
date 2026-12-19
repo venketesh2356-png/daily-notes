@@ -5,6 +5,10 @@ import type { Folder, Note, Tag } from '../../types';
 import { getNoteTemplates } from '../../utils/templates';
 import type { NoteTemplate } from '../../utils/templates';
 import {
+  extractSearchablePlainText,
+  saveRecentKeyword,
+} from '../../utils/keywordSearch';
+import {
   ArchiveIcon,
   BarChartIcon,
   BookmarkIcon,
@@ -85,6 +89,8 @@ function CommandPaletteDialog({
     listLayout,
     toggleListLayout,
     openToolGuide,
+    setKeywordSearchQuery,
+    setHighlightKeyword,
   } = useUIStore();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -177,7 +183,7 @@ function CommandPaletteDialog({
       {
         id: 'act-all-tools-guide',
         section: 'Actions',
-        label: 'Browse All-Tools Guide & Examples (31 Guides)',
+        label: 'Browse All-Tools Guide & Examples (32 Guides)',
         hint: 'Help',
         icon: <BookOpenIcon size={14} />,
         onSelect: () => openToolGuide('catalog'),
@@ -228,6 +234,14 @@ function CommandPaletteDialog({
         label: 'Go to Command Hub',
         icon: <HomeIcon size={14} />,
         onSelect: () => setView('hub'),
+      },
+      {
+        id: 'nav-search',
+        section: 'Navigate',
+        label: 'Go to Keyword Search',
+        hint: '⌘⇧K',
+        icon: <SearchIcon size={14} />,
+        onSelect: () => setView('search'),
       },
       {
         id: 'nav-today',
@@ -366,26 +380,97 @@ function CommandPaletteDialog({
       onSelect: () => setView('tag', { tagId: t.id }),
     }));
 
-    const noteItems: CommandItem[] = notes.slice(0, 40).map((n) => ({
+    const trimmedQuery = query.trim();
+    const q = trimmedQuery.toLowerCase();
+
+    const buildNoteItem = (n: Note, hintOverride?: string): CommandItem => ({
       id: `note-${n.id}`,
       section: 'Notes',
       label: `${n.icon ? `${n.icon} ` : ''}${n.title}`,
-      hint: n.folder ? n.folder.name : 'Unfiled',
+      hint: hintOverride || (n.folder ? n.folder.name : 'Unfiled'),
       icon: <FileTextIcon size={14} />,
-      onSelect: () => onOpenNote(n),
-    }));
+      onSelect: () => {
+        if (trimmedQuery) {
+          saveRecentKeyword(trimmedQuery);
+          setHighlightKeyword(trimmedQuery);
+        }
+        onOpenNote(n);
+      },
+    });
 
-    const all = [...actions, ...noteItems, ...folderItems, ...tagItems];
-    const q = query.trim().toLowerCase();
-    if (!q) return all.slice(0, 20);
-    return all
-      .filter(
-        (item) =>
-          item.label.toLowerCase().includes(q) ||
-          item.section.toLowerCase().includes(q) ||
-          (item.hint && item.hint.toLowerCase().includes(q))
-      )
-      .slice(0, 24);
+    if (!q) {
+      const noteItems = notes.slice(0, 40).map((n) => buildNoteItem(n));
+      return [...actions, ...noteItems, ...folderItems, ...tagItems].slice(0, 20);
+    }
+
+    const globalKeywordAction: CommandItem = {
+      id: 'act-keyword-search-jump',
+      section: 'Keyword Search',
+      label: `Search "${trimmedQuery}" across all notes & journals`,
+      hint: 'All mentions →',
+      icon: <SearchIcon size={14} />,
+      onSelect: () => {
+        saveRecentKeyword(trimmedQuery);
+        setKeywordSearchQuery(trimmedQuery);
+        setView('search');
+      },
+    };
+
+    const matchedNotes: CommandItem[] = [];
+    for (const n of notes) {
+      const titleHit = (n.title || '').toLowerCase().includes(q);
+      const folderHit = (n.folder?.name || '').toLowerCase().includes(q);
+      const tagHit = (n.tags || []).some((nt) =>
+        (nt.tag?.name || '').toLowerCase().includes(q)
+      );
+
+      let bodyHit = false;
+      let checklistHit = false;
+      let snippetHint: string | undefined;
+
+      if (!titleHit) {
+        const { text: plain, isEncrypted } = extractSearchablePlainText(n.content || '');
+        if (!isEncrypted && plain) {
+          const lowerPlain = plain.toLowerCase();
+          const idx = lowerPlain.indexOf(q);
+          if (idx !== -1) {
+            bodyHit = true;
+            const start = Math.max(0, idx - 18);
+            const end = Math.min(plain.length, idx + q.length + 28);
+            const rawSnippet = plain.slice(start, end).replace(/\s+/g, ' ').trim();
+            snippetHint = `${start > 0 ? '…' : ''}${rawSnippet}${end < plain.length ? '…' : ''}`;
+          }
+        }
+        if (!bodyHit && !isEncrypted && Array.isArray(n.checklistItems)) {
+          const foundTask = n.checklistItems.find((ci) =>
+            (ci.text || '').toLowerCase().includes(q)
+          );
+          if (foundTask) {
+            checklistHit = true;
+            snippetHint = `☑ ${foundTask.text.slice(0, 42)}`;
+          }
+        }
+      }
+
+      if (titleHit || folderHit || tagHit || bodyHit || checklistHit) {
+        matchedNotes.push(
+          buildNoteItem(
+            n,
+            snippetHint || (tagHit && !titleHit ? 'Matched tag' : undefined)
+          )
+        );
+      }
+      if (matchedNotes.length >= 16) break;
+    }
+
+    const otherMatches = [...actions, ...folderItems, ...tagItems].filter(
+      (item) =>
+        item.label.toLowerCase().includes(q) ||
+        item.section.toLowerCase().includes(q) ||
+        (item.hint && item.hint.toLowerCase().includes(q))
+    );
+
+    return [globalKeywordAction, ...matchedNotes, ...otherMatches].slice(0, 24);
   }, [
     notes,
     folders,
@@ -409,6 +494,8 @@ function CommandPaletteDialog({
     toggleAutoSave,
     toggleListLayout,
     openToolGuide,
+    setKeywordSearchQuery,
+    setHighlightKeyword,
   ]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {

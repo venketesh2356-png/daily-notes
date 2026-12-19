@@ -1,5 +1,6 @@
 import { Fragment, useState } from 'react';
 import type { ReactNode } from 'react';
+import { splitHighlightSegments } from '../../utils/keywordSearch';
 import {
   AlertTriangleIcon,
   CheckIcon,
@@ -15,7 +16,30 @@ interface MarkdownPreviewProps {
   content: string;
   onToggleTask?: (lineIndex: number) => void;
   onOpenWikiLink?: (title: string) => void;
+  highlightQuery?: string;
   className?: string;
+}
+
+function renderHighlightedPlainText(
+  text: string,
+  keyPrefix: string,
+  highlightQuery?: string
+): ReactNode {
+  if (!highlightQuery || !highlightQuery.trim() || !text) return text;
+  const segments = splitHighlightSegments(text, highlightQuery);
+  if (segments.length === 1 && !segments[0].match) return text;
+  return segments.map((seg, idx) =>
+    seg.match ? (
+      <mark
+        key={`${keyPrefix}-hm-${idx}`}
+        className="px-0.5 rounded bg-amber-200/90 dark:bg-amber-500/35 text-zinc-900 dark:text-amber-100"
+      >
+        {seg.text}
+      </mark>
+    ) : (
+      <Fragment key={`${keyPrefix}-ht-${idx}`}>{seg.text}</Fragment>
+    )
+  );
 }
 
 function isSafeUrl(url: string): boolean {
@@ -38,7 +62,8 @@ function isSafeImageUrl(url: string): boolean {
 function renderInline(
   text: string,
   keyPrefix: string,
-  onOpenWikiLink?: (title: string) => void
+  onOpenWikiLink?: (title: string) => void,
+  highlightQuery?: string
 ): ReactNode[] {
   const nodes: ReactNode[] = [];
   const tokenRegex =
@@ -50,7 +75,13 @@ function renderInline(
 
   while ((match = tokenRegex.exec(text)) !== null) {
     if (match.index > lastIndex) {
-      nodes.push(text.slice(lastIndex, match.index));
+      nodes.push(
+        renderHighlightedPlainText(
+          text.slice(lastIndex, match.index),
+          `${keyPrefix}-p-${tokenIdx}`,
+          highlightQuery
+        )
+      );
     }
 
     const token = match[0];
@@ -59,7 +90,7 @@ function renderInline(
     if (token.startsWith('`') && token.endsWith('`')) {
       nodes.push(
         <code key={key} className="inline-code">
-          {token.slice(1, -1)}
+          {renderHighlightedPlainText(token.slice(1, -1), `${key}-c`, highlightQuery)}
         </code>
       );
     } else if (token.startsWith('[[') && token.endsWith(']]')) {
@@ -72,7 +103,7 @@ function renderInline(
           className="inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-[0.9em] font-medium transition-colors align-baseline"
         >
           <Link2Icon size={11} />
-          <span>{target}</span>
+          <span>{renderHighlightedPlainText(target, `${key}-w`, highlightQuery)}</span>
         </button>
       );
     } else if (token.startsWith('![')) {
@@ -99,7 +130,7 @@ function renderInline(
             target="_blank"
             rel="noopener noreferrer"
           >
-            {renderInline(linkMatch[1], `${key}-lbl`, onOpenWikiLink)}
+            {renderInline(linkMatch[1], `${key}-lbl`, onOpenWikiLink, highlightQuery)}
           </a>
         );
       } else {
@@ -111,13 +142,13 @@ function renderInline(
     ) {
       nodes.push(
         <strong key={key} className="font-semibold text-zinc-900 dark:text-zinc-50">
-          {renderInline(token.slice(2, -2), `${key}-b`, onOpenWikiLink)}
+          {renderInline(token.slice(2, -2), `${key}-b`, onOpenWikiLink, highlightQuery)}
         </strong>
       );
     } else if (token.startsWith('~~') && token.endsWith('~~')) {
       nodes.push(
         <del key={key} className="line-through text-zinc-400 dark:text-zinc-500">
-          {renderInline(token.slice(2, -2), `${key}-s`, onOpenWikiLink)}
+          {renderInline(token.slice(2, -2), `${key}-s`, onOpenWikiLink, highlightQuery)}
         </del>
       );
     } else if (
@@ -126,18 +157,24 @@ function renderInline(
     ) {
       nodes.push(
         <em key={key} className="italic">
-          {renderInline(token.slice(1, -1), `${key}-i`, onOpenWikiLink)}
+          {renderInline(token.slice(1, -1), `${key}-i`, onOpenWikiLink, highlightQuery)}
         </em>
       );
     } else {
-      nodes.push(token);
+      nodes.push(renderHighlightedPlainText(token, `${key}-t`, highlightQuery));
     }
 
     lastIndex = match.index + token.length;
   }
 
   if (lastIndex < text.length) {
-    nodes.push(text.slice(lastIndex));
+    nodes.push(
+      renderHighlightedPlainText(
+        text.slice(lastIndex),
+        `${keyPrefix}-tail`,
+        highlightQuery
+      )
+    );
   }
 
   return nodes;
@@ -181,11 +218,13 @@ function ToggleBlock({
   body,
   onToggleTask,
   onOpenWikiLink,
+  highlightQuery,
 }: {
   title: string;
   body: string;
   onToggleTask?: (subLineIndex: number) => void;
   onOpenWikiLink?: (title: string) => void;
+  highlightQuery?: string;
 }) {
   const [open, setOpen] = useState(true);
 
@@ -201,7 +240,7 @@ function ToggleBlock({
         ) : (
           <ChevronRightIcon size={14} className="text-zinc-500 shrink-0" />
         )}
-        <span>{title || 'Toggle details'}</span>
+        <span>{renderHighlightedPlainText(title || 'Toggle details', 'tg-t', highlightQuery)}</span>
       </button>
       {open && (
         <div className="px-4 py-2.5 border-t border-zinc-200/70 dark:border-zinc-800/70 bg-white/70 dark:bg-[#0f1117]/60">
@@ -210,6 +249,7 @@ function ToggleBlock({
               content={body}
               onToggleTask={onToggleTask}
               onOpenWikiLink={onOpenWikiLink}
+              highlightQuery={highlightQuery}
             />
           ) : (
             <p className="text-xs text-zinc-400 italic m-0">Empty toggle block</p>
@@ -228,12 +268,14 @@ function CalloutBlock({
   lines,
   blockKey,
   onOpenWikiLink,
+  highlightQuery,
 }: {
   kind: CalloutKind;
   title: string;
   lines: string[];
   blockKey: string;
   onOpenWikiLink?: (title: string) => void;
+  highlightQuery?: string;
 }) {
   const styles: Record<
     CalloutKind,
@@ -277,12 +319,12 @@ function CalloutBlock({
     <div className={`my-3 rounded-xl border px-3.5 py-2.5 ${cfg.wrap}`}>
       <div className={`flex items-center gap-1.5 text-xs font-semibold mb-1 ${cfg.title}`}>
         {cfg.icon}
-        <span>{title || cfg.defaultTitle}</span>
+        <span>{renderHighlightedPlainText(title || cfg.defaultTitle, `${blockKey}-t`, highlightQuery)}</span>
       </div>
       {lines.length > 0 && (
         <div className="text-xs text-zinc-700 dark:text-zinc-300 leading-relaxed space-y-1">
           {lines.map((line, idx) => (
-            <div key={idx}>{renderInline(line, `${blockKey}-${idx}`, onOpenWikiLink)}</div>
+            <div key={idx}>{renderInline(line, `${blockKey}-${idx}`, onOpenWikiLink, highlightQuery)}</div>
           ))}
         </div>
       )}
@@ -310,6 +352,7 @@ export default function MarkdownPreview({
   content,
   onToggleTask,
   onOpenWikiLink,
+  highlightQuery,
   className = '',
 }: MarkdownPreviewProps) {
   if (!content.trim()) {
@@ -350,6 +393,7 @@ export default function MarkdownPreview({
             onToggleTask ? (subIdx) => onToggleTask(bodyStart + subIdx) : undefined
           }
           onOpenWikiLink={onOpenWikiLink}
+          highlightQuery={highlightQuery}
         />
       );
       continue;
@@ -391,10 +435,10 @@ export default function MarkdownPreview({
       const level = headingMatch[1].length;
       const text = headingMatch[2];
       const key = `h-${i}`;
-      if (level === 1) blocks.push(<h1 key={key}>{renderInline(text, key, onOpenWikiLink)}</h1>);
-      else if (level === 2) blocks.push(<h2 key={key}>{renderInline(text, key, onOpenWikiLink)}</h2>);
-      else if (level === 3) blocks.push(<h3 key={key}>{renderInline(text, key, onOpenWikiLink)}</h3>);
-      else blocks.push(<h4 key={key}>{renderInline(text, key, onOpenWikiLink)}</h4>);
+      if (level === 1) blocks.push(<h1 key={key}>{renderInline(text, key, onOpenWikiLink, highlightQuery)}</h1>);
+      else if (level === 2) blocks.push(<h2 key={key}>{renderInline(text, key, onOpenWikiLink, highlightQuery)}</h2>);
+      else if (level === 3) blocks.push(<h3 key={key}>{renderInline(text, key, onOpenWikiLink, highlightQuery)}</h3>);
+      else blocks.push(<h4 key={key}>{renderInline(text, key, onOpenWikiLink, highlightQuery)}</h4>);
       i++;
       continue;
     }
@@ -418,7 +462,7 @@ export default function MarkdownPreview({
             <thead>
               <tr>
                 {headers.map((h, hIdx) => (
-                  <th key={hIdx}>{renderInline(h, `th-${i}-${hIdx}`, onOpenWikiLink)}</th>
+                  <th key={hIdx}>{renderInline(h, `th-${i}-${hIdx}`, onOpenWikiLink, highlightQuery)}</th>
                 ))}
               </tr>
             </thead>
@@ -427,7 +471,7 @@ export default function MarkdownPreview({
                 <tr key={rIdx}>
                   {headers.map((_, cIdx) => (
                     <td key={cIdx}>
-                      {renderInline(row[cIdx] ?? '', `td-${i}-${rIdx}-${cIdx}`, onOpenWikiLink)}
+                      {renderInline(row[cIdx] ?? '', `td-${i}-${rIdx}-${cIdx}`, onOpenWikiLink, highlightQuery)}
                     </td>
                   ))}
                 </tr>
@@ -463,6 +507,7 @@ export default function MarkdownPreview({
             lines={quoteLines.slice(1)}
             blockKey={`callout-${quoteStart}`}
             onOpenWikiLink={onOpenWikiLink}
+            highlightQuery={highlightQuery}
           />
         );
       } else {
@@ -471,7 +516,7 @@ export default function MarkdownPreview({
             {quoteLines.map((ql, idx) => (
               <Fragment key={idx}>
                 {idx > 0 && <br />}
-                {renderInline(ql, `bq-${quoteStart}-${idx}`, onOpenWikiLink)}
+                {renderInline(ql, `bq-${quoteStart}-${idx}`, onOpenWikiLink, highlightQuery)}
               </Fragment>
             ))}
           </blockquote>
@@ -526,13 +571,13 @@ export default function MarkdownPreview({
                         : 'text-zinc-800 dark:text-zinc-200'
                     }
                   >
-                    {renderInline(item.text, `task-${item.lineIndex}`, onOpenWikiLink)}
+                    {renderInline(item.text, `task-${item.lineIndex}`, onOpenWikiLink, highlightQuery)}
                   </span>
                 </li>
               ) : (
                 <li key={item.lineIndex} className="flex items-start gap-2 pl-1">
                   <span className="text-zinc-400">•</span>
-                  <span>{renderInline(item.text, `li-${item.lineIndex}`, onOpenWikiLink)}</span>
+                  <span>{renderInline(item.text, `li-${item.lineIndex}`, onOpenWikiLink, highlightQuery)}</span>
                 </li>
               )
             )}
@@ -543,7 +588,7 @@ export default function MarkdownPreview({
           <ul key={`ul-${listStart}`}>
             {items.map((item) => (
               <li key={item.lineIndex}>
-                {renderInline(item.text, `li-${item.lineIndex}`, onOpenWikiLink)}
+                {renderInline(item.text, `li-${item.lineIndex}`, onOpenWikiLink, highlightQuery)}
               </li>
             ))}
           </ul>
@@ -567,7 +612,7 @@ export default function MarkdownPreview({
         <ol key={`ol-${listStart}`}>
           {items.map((item) => (
             <li key={item.lineIndex}>
-              {renderInline(item.text, `oli-${item.lineIndex}`, onOpenWikiLink)}
+              {renderInline(item.text, `oli-${item.lineIndex}`, onOpenWikiLink, highlightQuery)}
             </li>
           ))}
         </ol>
@@ -600,7 +645,7 @@ export default function MarkdownPreview({
           {paraLines.map((pl, idx) => (
             <Fragment key={idx}>
               {idx > 0 && <br />}
-              {renderInline(pl, `p-${paraStart}-${idx}`, onOpenWikiLink)}
+              {renderInline(pl, `p-${paraStart}-${idx}`, onOpenWikiLink, highlightQuery)}
             </Fragment>
           ))}
         </p>

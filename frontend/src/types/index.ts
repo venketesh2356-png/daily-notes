@@ -105,6 +105,7 @@ export type EditorLineHeight = 'compact' | 'relaxed' | 'airy';
 
 export type NavView =
   | 'hub'
+  | 'search'
   | 'today'
   | 'all'
   | 'html'
