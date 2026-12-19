@@ -1,5 +1,6 @@
 import type { ChecklistItem, Note } from '../types';
 import { extractRawHtml, htmlToPlainSnippet, isHtmlDocument } from './htmlImport';
+import { isEncryptedContent } from './noteCrypto';
 
 export type TemplateCategory = 'Core' | 'Work' | 'Study' | 'Personal' | 'Finance';
 
@@ -347,6 +348,9 @@ Describe the specific, measurable outcome for the next 90 days.
 
 export function stripMarkdown(markdown: string): string {
   if (!markdown) return '';
+  if (isEncryptedContent(markdown)) {
+    return 'Encrypted note — unlock with passphrase to view';
+  }
   if (isHtmlDocument(markdown)) {
     return htmlToPlainSnippet(extractRawHtml(markdown));
   }
@@ -370,6 +374,9 @@ export function getWordStats(content: string): {
   chars: number;
   readingMinutes: number;
 } {
+  if (isEncryptedContent(content)) {
+    return { words: 0, chars: 0, readingMinutes: 0 };
+  }
   const source = isHtmlDocument(content)
     ? htmlToPlainSnippet(extractRawHtml(content), 100_000)
     : content;

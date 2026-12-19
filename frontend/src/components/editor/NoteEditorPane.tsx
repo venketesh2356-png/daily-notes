@@ -18,6 +18,12 @@ import {
   isHtmlDocument,
   wrapHtmlDocument,
 } from '../../utils/htmlImport';
+import {
+  decryptNoteContent,
+  encryptNoteContent,
+  getEncryptedHint,
+  isEncryptedContent,
+} from '../../utils/noteCrypto';
 import MarkdownPreview from './MarkdownPreview';
 import ChecklistPanel from './ChecklistPanel';
 import BacklinksPanel from './BacklinksPanel';
@@ -29,6 +35,7 @@ import {
   type SlashCommandItem,
 } from './slashCommands';
 import PomodoroWidget from '../workspace/PomodoroWidget';
+import LockNoteModal from '../workspace/LockNoteModal';
 import ShareNoteModal from '../workspace/ShareNoteModal';
 import ToggleSwitch from '../ui/ToggleSwitch';
 import {
@@ -57,6 +64,7 @@ import {
   LinkIcon,
   ListIcon,
   ListOrderedIcon,
+  LockIcon,
   MaximizeIcon,
   MinimizeIcon,
   MinusIcon,
@@ -187,6 +195,15 @@ export default function NoteEditorPane({
   const [uploadingImage, setUploadingImage] = useState(false);
   const [showTypographyPopover, setShowTypographyPopover] = useState(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [lockModalOpen, setLockModalOpen] = useState(false);
+  const [sessionLock, setSessionLock] = useState<{
+    noteId: number;
+    passphrase: string;
+    hint: string;
+  } | null>(null);
+  const [unlockInput, setUnlockInput] = useState('');
+  const [unlockError, setUnlockError] = useState<string | null>(null);
+  const [unlocking, setUnlocking] = useState(false);
   const [visualSyncTick, setVisualSyncTick] = useState(0);
   const [slashMatch, setSlashMatch] = useState<{
     start: number;
@@ -202,6 +219,11 @@ export default function NoteEditorPane({
   const latestNoteIdRef = useRef<number | null>(null);
   const contentRef = useRef('');
   const editorModeRef = useRef(editorMode);
+  const sessionLockRef = useRef<{
+    noteId: number;
+    passphrase: string;
+    hint: string;
+  } | null>(null);
 
   useEffect(() => {
     contentRef.current = content;
@@ -210,30 +232,56 @@ export default function NoteEditorPane({
   useEffect(() => {
     editorModeRef.current = editorMode;
   }, [editorMode]);
+
+  useEffect(() => {
+    sessionLockRef.current = sessionLock;
+  }, [sessionLock]);
   const loadedContentChunkedRef = useRef<boolean>(false);
 
-  const flushPendingSave = useCallback(async () => {
-    if (saveTimerRef.current !== null) {
-      window.clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
-    const pending = pendingPayloadRef.current;
-    if (!pending) return;
-    pendingPayloadRef.current = null;
-    setSaveState('saving');
-    try {
-      await onUpdateNote(pending.id, pending.data);
-      setSaveState('saved');
-    } catch {
-      setSaveState('dirty');
-    }
-  }, [onUpdateNote]);
+  const flushPendingSave = useCallback(
+    async (
+      lockOverride?: { noteId: number; passphrase: string; hint: string } | null
+    ) => {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      const pending = pendingPayloadRef.current;
+      if (!pending) return;
+      pendingPayloadRef.current = null;
+      setSaveState('saving');
+      try {
+        const activeLock =
+          lockOverride !== undefined ? lockOverride : sessionLockRef.current;
+        const payloadToSave: UpdateNotePayload = { ...pending.data };
+        if (
+          payloadToSave.content !== undefined &&
+          activeLock &&
+          activeLock.noteId === pending.id &&
+          !isEncryptedContent(payloadToSave.content)
+        ) {
+          payloadToSave.content = await encryptNoteContent(
+            payloadToSave.content,
+            activeLock.passphrase,
+            activeLock.hint
+          );
+        }
+        await onUpdateNote(pending.id, payloadToSave);
+        setSaveState('saved');
+      } catch {
+        setSaveState('dirty');
+      }
+    },
+    [onUpdateNote]
+  );
 
   // Sync local editor state when switching notes or when full chunked content loads
   useEffect(() => {
     if (latestNoteIdRef.current !== (note?.id ?? null)) {
-      void flushPendingSave();
+      const prevLock = sessionLockRef.current;
+      void flushPendingSave(prevLock);
       latestNoteIdRef.current = note?.id ?? null;
+      sessionLockRef.current = null;
       loadedContentChunkedRef.current = note ? isChunkedContent(note.content) : false;
       setTitle(note?.title ?? '');
       setContent(note?.content ?? '');
@@ -246,6 +294,10 @@ export default function NoteEditorPane({
       setShowImagePopover(false);
       setShowTypographyPopover(false);
       setShareModalOpen(false);
+      setLockModalOpen(false);
+      setSessionLock(null);
+      setUnlockInput('');
+      setUnlockError(null);
       setSlashMatch(null);
     } else if (
       note &&
@@ -383,10 +435,117 @@ export default function NoteEditorPane({
   }
 
   const isReadOnly = note.isTrashed;
-  const isHtmlDoc = isHtmlDocument(content);
+  const isEncryptedNote = isEncryptedContent(note.content);
+  const isUnlocked = Boolean(sessionLock && sessionLock.noteId === note.id);
+  const isLockedView = isEncryptedNote && !isUnlocked;
+  const isHtmlDoc = !isLockedView && isHtmlDocument(content);
+  const encryptedHint = isEncryptedNote ? getEncryptedHint(note.content) : null;
   const coverClass = getCoverClass(note.coverColor);
   const selectedTagIds = new Set(note.tags.map((t) => t.tagId));
   const activeReminders = note.reminders.filter((r) => !r.fired);
+
+  const handleUnlockNote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!unlockInput) return;
+    setUnlocking(true);
+    setUnlockError(null);
+    try {
+      const plaintext = await decryptNoteContent(note.content, unlockInput);
+      const nextLock = {
+        noteId: note.id,
+        passphrase: unlockInput,
+        hint: encryptedHint ?? '',
+      };
+      sessionLockRef.current = nextLock;
+      setSessionLock(nextLock);
+      contentRef.current = plaintext;
+      setContent(plaintext);
+      setUnlockInput('');
+      setVisualSyncTick((t) => t + 1);
+      toast.success('Note unlocked');
+    } catch (err: unknown) {
+      setUnlockError(
+        err instanceof Error ? err.message : 'Incorrect passphrase or PIN'
+      );
+    } finally {
+      setUnlocking(false);
+    }
+  };
+
+  const handleLockNote = async (passphrase: string, hint: string) => {
+    await flushPendingSave();
+    const plaintext = contentRef.current;
+    const encrypted = await encryptNoteContent(plaintext, passphrase, hint);
+    await onUpdateNote(note.id, { content: encrypted });
+    sessionLockRef.current = null;
+    setSessionLock(null);
+    contentRef.current = encrypted;
+    setContent(encrypted);
+    stopVoice();
+    toast.success('Note encrypted with AES-256');
+  };
+
+  const handleRelockNow = async () => {
+    const activeLock = sessionLockRef.current;
+    const plaintext = contentRef.current;
+    if (activeLock && activeLock.noteId === note.id) {
+      const encrypted = await encryptNoteContent(
+        plaintext,
+        activeLock.passphrase,
+        activeLock.hint
+      );
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      pendingPayloadRef.current = null;
+      await onUpdateNote(note.id, { content: encrypted });
+      contentRef.current = encrypted;
+      setContent(encrypted);
+    } else {
+      contentRef.current = note.content;
+      setContent(note.content);
+    }
+    sessionLockRef.current = null;
+    setSessionLock(null);
+    stopVoice();
+    toast.success('Note locked');
+  };
+
+  const handleChangeLockPassphrase = async (
+    newPassphrase: string,
+    newHint: string
+  ) => {
+    const plaintext = contentRef.current;
+    const encrypted = await encryptNoteContent(plaintext, newPassphrase, newHint);
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    pendingPayloadRef.current = null;
+    await onUpdateNote(note.id, { content: encrypted });
+    const nextLock = {
+      noteId: note.id,
+      passphrase: newPassphrase,
+      hint: newHint.trim(),
+    };
+    sessionLockRef.current = nextLock;
+    setSessionLock(nextLock);
+    toast.success('Encryption passphrase updated');
+  };
+
+  const handleRemoveEncryption = async () => {
+    const plaintext = contentRef.current;
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    pendingPayloadRef.current = null;
+    await onUpdateNote(note.id, { content: plaintext });
+    sessionLockRef.current = null;
+    setSessionLock(null);
+    toast.success('Encryption removed');
+  };
 
   const handleTitleChange = (val: string) => {
     setTitle(val);
@@ -816,7 +975,7 @@ export default function NoteEditorPane({
           </button>
 
           {/* Voice Dictation */}
-          {!isReadOnly && !isHtmlDoc && (
+          {!isReadOnly && !isHtmlDoc && !isLockedView && (
             <VoiceDictationControl
               supported={voice.supported}
               isListening={voice.isListening}
@@ -972,11 +1131,46 @@ export default function NoteEditorPane({
                 )}
               </div>
 
+              {!isHtmlDoc && !isLockedView && (
+                <button
+                  type="button"
+                  onClick={() => setLockModalOpen(true)}
+                  title={
+                    isEncryptedNote
+                      ? 'Manage AES-256 lock'
+                      : 'Lock note with AES-256 passphrase'
+                  }
+                  className={`p-1.5 rounded-md transition-colors ${
+                    isEncryptedNote
+                      ? 'text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40'
+                      : 'text-zinc-500 hover:text-amber-600 dark:hover:text-amber-400 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                  }`}
+                >
+                  <LockIcon size={15} />
+                </button>
+              )}
+
               <button
                 type="button"
-                onClick={() => setShareModalOpen(true)}
-                title="Share public link"
-                className="p-1.5 rounded-md text-zinc-500 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                onClick={() => {
+                  if (isEncryptedNote) {
+                    toast.error(
+                      'Remove encryption before sharing this note publicly.'
+                    );
+                    return;
+                  }
+                  setShareModalOpen(true);
+                }}
+                title={
+                  isEncryptedNote
+                    ? 'Locked notes cannot be publicly shared'
+                    : 'Share public link'
+                }
+                className={`p-1.5 rounded-md transition-colors ${
+                  isEncryptedNote
+                    ? 'text-zinc-300 dark:text-zinc-600'
+                    : 'text-zinc-500 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                }`}
               >
                 <ShareIcon size={15} />
               </button>
@@ -1026,12 +1220,40 @@ export default function NoteEditorPane({
       </header>
 
       {/* Live Voice Dictation Banner */}
-      {voice.isListening && !isReadOnly && !isHtmlDoc && (
+      {voice.isListening && !isReadOnly && !isHtmlDoc && !isLockedView && (
         <VoiceInterimBanner
           language={voice.language}
           interimTranscript={voice.interimTranscript}
           onStop={voice.stop}
         />
+      )}
+
+      {/* Unlocked Encrypted Note Banner */}
+      {isEncryptedNote && isUnlocked && !isReadOnly && (
+        <div className="px-6 py-2 bg-amber-50 dark:bg-amber-950/35 border-b border-amber-200/80 dark:border-amber-900/60 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-800 dark:text-amber-200 shrink-0">
+          <span className="inline-flex items-center gap-1.5">
+            <LockIcon size={13} />
+            <span>
+              Unlocked with AES-256 — edits automatically re-encrypt before saving.
+            </span>
+          </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setLockModalOpen(true)}
+              className="px-2.5 py-1 rounded-md border border-amber-300 dark:border-amber-800 text-[11px] font-medium hover:bg-amber-100 dark:hover:bg-amber-950/60"
+            >
+              Manage Lock
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleRelockNow()}
+              className="px-2.5 py-1 rounded-md bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold"
+            >
+              Lock Now
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Trash Banner */}
@@ -1279,7 +1501,7 @@ export default function NoteEditorPane({
         </div>
 
         {/* Markdown Formatting Toolbar (shown in Markdown mode only) */}
-        {!isReadOnly && !isHtmlDoc && editorMode === 'markdown' && (
+        {!isReadOnly && !isHtmlDoc && !isLockedView && editorMode === 'markdown' && (
           <div className="flex flex-wrap items-center gap-0.5 pt-1 text-zinc-500 dark:text-zinc-400">
             <button
               type="button"
@@ -1521,7 +1743,53 @@ export default function NoteEditorPane({
 
       {/* Editor & Preview Area */}
       <div className="flex-1 min-h-0 flex overflow-hidden relative">
-        {loadingFullNote || isChunkedContent(content) ? (
+        {isLockedView ? (
+          <div className="flex-1 flex items-center justify-center p-6 bg-zinc-50/60 dark:bg-[#0d0f15]">
+            <div className="w-full max-w-sm rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#161922] p-7 shadow-lg space-y-5 text-center">
+              <div className="w-12 h-12 rounded-2xl bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto">
+                <LockIcon size={22} />
+              </div>
+              <div className="space-y-1">
+                <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                  AES-256 Encrypted Note
+                </h2>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  Enter your passphrase or PIN to decrypt this note inside your browser.
+                </p>
+                {encryptedHint && (
+                  <p className="text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 rounded-lg px-2.5 py-1.5 mt-2">
+                    <strong>Hint:</strong> {encryptedHint}
+                  </p>
+                )}
+              </div>
+
+              {unlockError && (
+                <div className="px-3 py-2 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-xs text-rose-700 dark:text-rose-300">
+                  {unlockError}
+                </div>
+              )}
+
+              <form onSubmit={handleUnlockNote} className="space-y-3">
+                <input
+                  type="password"
+                  value={unlockInput}
+                  onChange={(e) => setUnlockInput(e.target.value)}
+                  placeholder="Enter passphrase or PIN"
+                  autoFocus
+                  required
+                  className="w-full px-3 py-2.5 text-sm rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0f1117] text-zinc-900 dark:text-zinc-100 text-center focus:outline-none focus:ring-2 focus:ring-amber-500"
+                />
+                <button
+                  type="submit"
+                  disabled={unlocking}
+                  className="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold disabled:opacity-50"
+                >
+                  {unlocking ? 'Decrypting...' : 'Unlock Note'}
+                </button>
+              </form>
+            </div>
+          </div>
+        ) : loadingFullNote || isChunkedContent(content) ? (
           <div className="flex-1 flex flex-col items-center justify-center gap-3 p-8 text-center">
             <div className="w-7 h-7 rounded-full border-2 border-indigo-500 border-t-transparent animate-spin" />
             <div className="text-sm font-medium text-zinc-700 dark:text-zinc-200">
@@ -1676,6 +1944,19 @@ export default function NoteEditorPane({
           noteTitle={title}
           isHtml={isHtmlDoc}
           onClose={() => setShareModalOpen(false)}
+        />
+      )}
+
+      {lockModalOpen && (
+        <LockNoteModal
+          noteTitle={title}
+          isCurrentlyEncrypted={isEncryptedNote}
+          currentHint={sessionLock?.hint || encryptedHint}
+          onClose={() => setLockModalOpen(false)}
+          onLock={handleLockNote}
+          onRelockNow={handleRelockNow}
+          onChangePassphrase={handleChangeLockPassphrase}
+          onRemoveEncryption={handleRemoveEncryption}
         />
       )}
     </div>

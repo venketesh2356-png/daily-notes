@@ -3,6 +3,7 @@ import { useUIStore } from '../../store/uiStore';
 import type { Folder, Note, SortOption, Tag } from '../../types';
 import { formatRelativeTime, stripMarkdown } from '../../utils/templates';
 import { isHtmlDocument } from '../../utils/htmlImport';
+import { isEncryptedContent } from '../../utils/noteCrypto';
 import {
   ArchiveIcon,
   BellIcon,
@@ -10,6 +11,7 @@ import {
   GlobeIcon,
   GridIcon,
   LayoutListIcon,
+  LockIcon,
   PanelLeftIcon,
   PinIcon,
   PlusIcon,
@@ -178,6 +180,12 @@ export default function NoteListPane({
 
         <div className="mt-2 flex items-center justify-between gap-2">
           <div className="flex items-center flex-wrap gap-1 min-w-0">
+            {isEncryptedContent(note.content) && (
+              <span className="inline-flex items-center gap-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200/70 dark:border-amber-800/60">
+                <LockIcon size={10} />
+                <span>Locked</span>
+              </span>
+            )}
             {isHtmlDocument(note.content) && (
               <span className="inline-flex items-center gap-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-sky-800/60">
                 <GlobeIcon size={10} />
