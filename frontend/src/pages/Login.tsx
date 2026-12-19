@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import {
   authApi,
@@ -67,6 +67,25 @@ const FEATURES = [
   },
 ];
 
+interface TurnstileGlobal {
+  render: (
+    el: HTMLElement,
+    opts: {
+      sitekey: string;
+      theme?: 'light' | 'dark' | 'auto';
+      callback?: (token: string) => void;
+      'expired-callback'?: () => void;
+      'error-callback'?: () => void;
+    }
+  ) => string;
+  remove?: (widgetId: string) => void;
+  reset?: (widgetId: string) => void;
+}
+
+type WindowWithTurnstile = Window & {
+  turnstile?: TurnstileGlobal;
+};
+
 type AuthMode = 'signin' | 'signup' | 'reset';
 
 export default function Login({ onLogin }: LoginProps) {
@@ -75,10 +94,15 @@ export default function Login({ onLogin }: LoginProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [inviteCode, setInviteCode] = useState('');
+  const [website, setWebsite] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState('');
   const [recoveryKeyInput, setRecoveryKeyInput] = useState('');
   const [newPasswordInput, setNewPasswordInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const formRenderedAtRef = useRef<number>(0);
+  const turnstileContainerRef = useRef<HTMLDivElement | null>(null);
+  const turnstileWidgetIdRef = useRef<string | null>(null);
 
   const [pendingSignup, setPendingSignup] = useState<{
     token: string;
@@ -91,6 +115,7 @@ export default function Login({ onLogin }: LoginProps) {
   const [config, setConfig] = useState<AuthConfigResponse>({
     publicSignupEnabled: true,
     inviteCodeRequired: false,
+    turnstileSiteKey: null,
   });
 
   useEffect(() => {
@@ -107,6 +132,64 @@ export default function Login({ onLogin }: LoginProps) {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (mode === 'signup') {
+      formRenderedAtRef.current = Date.now();
+    }
+  }, [mode]);
+
+  useEffect(() => {
+    const siteKey = config.turnstileSiteKey?.trim();
+    if (mode !== 'signup' || !siteKey) {
+      return;
+    }
+
+    let cancelled = false;
+    const renderWidget = () => {
+      const api = (window as WindowWithTurnstile).turnstile;
+      const el = turnstileContainerRef.current;
+      if (cancelled || !api || !el) return;
+      if (turnstileWidgetIdRef.current && api.remove) {
+        api.remove(turnstileWidgetIdRef.current);
+        turnstileWidgetIdRef.current = null;
+      }
+      turnstileWidgetIdRef.current = api.render(el, {
+        sitekey: siteKey,
+        theme: theme === 'dark' ? 'dark' : 'light',
+        callback: (token: string) => setTurnstileToken(token),
+        'expired-callback': () => setTurnstileToken(''),
+        'error-callback': () => setTurnstileToken(''),
+      });
+    };
+
+    const existingScript = document.querySelector<HTMLScriptElement>(
+      'script[data-dn-turnstile="1"]'
+    );
+    if ((window as WindowWithTurnstile).turnstile) {
+      renderWidget();
+    } else if (existingScript) {
+      existingScript.addEventListener('load', renderWidget, { once: true });
+    } else {
+      const script = document.createElement('script');
+      script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+      script.async = true;
+      script.defer = true;
+      script.dataset.dnTurnstile = '1';
+      script.addEventListener('load', renderWidget, { once: true });
+      document.head.appendChild(script);
+    }
+
+    return () => {
+      cancelled = true;
+      const api = (window as WindowWithTurnstile).turnstile;
+      if (turnstileWidgetIdRef.current && api?.remove) {
+        api.remove(turnstileWidgetIdRef.current);
+        turnstileWidgetIdRef.current = null;
+      }
+      setTurnstileToken('');
+    };
+  }, [mode, config.turnstileSiteKey, theme]);
 
   const handleCopyKey = async (key: string) => {
     try {
@@ -135,11 +218,12 @@ export default function Login({ onLogin }: LoginProps) {
         setCopiedKey(false);
         toast.success('Password reset! Save your new Recovery Key.');
       } else if (mode === 'signup') {
-        const data = await authApi.register(
-          email,
-          password,
-          inviteCode.trim() || undefined
-        );
+        const data = await authApi.register(email, password, {
+          inviteCode: inviteCode.trim() || undefined,
+          website: website || undefined,
+          formRenderedAt: formRenderedAtRef.current || undefined,
+          turnstileToken: turnstileToken || undefined,
+        });
         if (data.recoveryKey) {
           setPendingSignup({
             token: data.token,
@@ -469,6 +553,28 @@ export default function Login({ onLogin }: LoginProps) {
                     </div>
                   )}
 
+                  {mode === 'signup' && (
+                    <div
+                      aria-hidden="true"
+                      style={{ position: 'absolute', left: '-9999px', top: 'auto' }}
+                    >
+                      <label htmlFor="dn-company-site">Website</label>
+                      <input
+                        id="dn-company-site"
+                        name="website"
+                        type="text"
+                        tabIndex={-1}
+                        autoComplete="off"
+                        value={website}
+                        onChange={(e) => setWebsite(e.target.value)}
+                      />
+                    </div>
+                  )}
+
+                  {mode === 'signup' && config.turnstileSiteKey && (
+                    <div ref={turnstileContainerRef} className="flex justify-center pt-1" />
+                  )}
+
                   {mode === 'signup' && !config.publicSignupEnabled && (
                     <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 text-amber-800 dark:text-amber-300 px-3.5 py-2.5 rounded-lg text-xs">
                       New public signups are currently paused. Please sign in with an existing account.
@@ -483,7 +589,13 @@ export default function Login({ onLogin }: LoginProps) {
 
                   <button
                     type="submit"
-                    disabled={loading || (mode === 'signup' && !config.publicSignupEnabled)}
+                    disabled={
+                      loading ||
+                      (mode === 'signup' && !config.publicSignupEnabled) ||
+                      (mode === 'signup' &&
+                        Boolean(config.turnstileSiteKey) &&
+                        !turnstileToken)
+                    }
                     className="w-full bg-indigo-600 hover:bg-indigo-700 text-white py-2.5 rounded-lg text-sm font-medium transition-colors disabled:opacity-50"
                   >
                     {loading

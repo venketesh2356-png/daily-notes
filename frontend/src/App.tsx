@@ -7,6 +7,7 @@ import { notesApi } from './api/notes';
 import type { CreateNotePayload, GetNotesParams, UpdateNotePayload } from './api/notes';
 import { remindersApi } from './api/reminders';
 import { tagsApi } from './api/tags';
+import { resetUploadStatusCache } from './api/uploads';
 import { workspaceApi } from './api/workspace';
 import AmbientAudioDock from './components/workspace/AmbientAudioDock';
 import AppearanceStudioModal from './components/workspace/AppearanceStudioModal';
@@ -834,6 +835,7 @@ export default function App() {
     setTourOpen(false);
     setZenMode(false);
     setHighlightKeyword('');
+    resetUploadStatusCache();
     queryClient.clear();
     void clearAllOfflineData();
   };

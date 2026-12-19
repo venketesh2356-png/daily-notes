@@ -6,6 +6,7 @@ import {
   filesApi,
   isImageMime,
   isPdfMime,
+  MAX_FREE_CLOUD_FILE_BYTES,
   type CloudFile,
 } from '../../api/files';
 import { formatByteSize } from '../../utils/htmlImport';
@@ -104,6 +105,8 @@ export default function FilesVaultView({ onSaveToNote }: FilesVaultViewProps) {
 
   const allFiles = useMemo(() => data?.files ?? [], [data?.files]);
   const totalBytes = data?.totalBytes ?? 0;
+  const maxFileSizeBytes = data?.maxFileSizeBytes ?? MAX_FREE_CLOUD_FILE_BYTES;
+  const maxFileLimitLabel = `${Math.round((maxFileSizeBytes / (1024 * 1024)) * 10) / 10} MB`;
 
   const categoryCounts = useMemo(() => {
     const counts: Record<string, number> = { all: allFiles.length };
@@ -135,15 +138,23 @@ export default function FilesVaultView({ onSaveToNote }: FilesVaultViewProps) {
 
     setUploading(true);
     let successCount = 0;
+    let savedBytes = 0;
     try {
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
-        setUploadStatus(`Uploading ${i + 1}/${files.length}: ${file.name}`);
+        setUploadStatus(`Optimizing & uploading ${i + 1}/${files.length}: ${file.name}`);
         try {
-          await filesApi.uploadFile(
+          const { compression } = await filesApi.uploadFileWithStats(
             file,
-            uploadCategory === 'auto' ? undefined : uploadCategory
+            uploadCategory === 'auto' ? undefined : uploadCategory,
+            maxFileSizeBytes
           );
+          if (compression.wasCompressed) {
+            savedBytes += Math.max(
+              0,
+              compression.originalBytes - compression.compressedBytes
+            );
+          }
           successCount++;
         } catch (err: unknown) {
           const msg =
@@ -152,10 +163,12 @@ export default function FilesVaultView({ onSaveToNote }: FilesVaultViewProps) {
         }
       }
       if (successCount > 0) {
+        const savedSuffix =
+          savedBytes > 0 ? ` (saved ${formatByteSize(savedBytes)} via WebP)` : '';
         toast.success(
           successCount === 1
-            ? 'Uploaded 1 file to Cloud Files'
-            : `Uploaded ${successCount} files to Cloud Files`
+            ? `Uploaded 1 file to Cloud Files${savedSuffix}`
+            : `Uploaded ${successCount} files to Cloud Files${savedSuffix}`
         );
         await invalidateFilesAndUsage();
       }
@@ -257,7 +270,7 @@ export default function FilesVaultView({ onSaveToNote }: FilesVaultViewProps) {
               Drop files to upload to Cloud Files
             </div>
             <div className="text-xs text-zinc-500 dark:text-zinc-400">
-              PDFs, images, docs, sheets, CSV, JSON, ZIP (max 10 MB each)
+              PDFs, images, docs, sheets, CSV, JSON, ZIP (max {maxFileLimitLabel} each · images auto-compressed to WebP)
             </div>
           </div>
         </div>
@@ -280,7 +293,7 @@ export default function FilesVaultView({ onSaveToNote }: FilesVaultViewProps) {
               </span>
             </div>
             <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
-              Stored safely on Cloudflare R2 · Drag & drop PDFs, receipts, images & docs (max 10 MB each)
+              Stored safely on Cloudflare R2 · Max {maxFileLimitLabel} per file · Images auto-compressed to WebP
             </p>
           </div>
         </div>

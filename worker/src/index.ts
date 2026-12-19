@@ -32,11 +32,58 @@ import {
   handleUpdateNote,
   hydrateNotes,
   isChunkedPlaceholder,
+  MAX_ADMIN_FILE_SIZE_BYTES,
+  MAX_FREE_FILE_SIZE_BYTES,
   MAX_USER_STORAGE_BYTES,
   reassembleNoteContent,
 } from "./notes";
 
-const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
+const DISPOSABLE_EMAIL_DOMAINS = new Set([
+  "mailinator.com",
+  "guerrillamail.com",
+  "guerrillamailblock.com",
+  "sharklasers.com",
+  "tempmail.com",
+  "temp-mail.org",
+  "10minutemail.com",
+  "yopmail.com",
+  "trashmail.com",
+  "dispostable.com",
+  "getnada.com",
+  "maildrop.cc",
+  "mohmal.com",
+  "fakeinbox.com",
+  "throwawaymail.com",
+  "burnermail.io",
+  "mintemail.com",
+  "getairmail.com",
+  "mailnesia.com",
+  "spamgourmet.com",
+  "mytemp.email",
+  "emailondeck.com",
+]);
+
+async function verifyTurnstileToken(
+  secret: string,
+  token: string,
+  ip: string
+): Promise<boolean> {
+  try {
+    const form = new FormData();
+    form.append("secret", secret);
+    form.append("response", token);
+    if (ip && ip !== "unknown") form.append("remoteip", ip);
+    const res = await fetch(
+      "https://challenges.cloudflare.com/turnstile/v0/siteverify",
+      { method: "POST", body: form }
+    );
+    if (!res.ok) return false;
+    const data = (await res.json()) as { success?: boolean };
+    return Boolean(data.success);
+  } catch {
+    return false;
+  }
+}
 const ALLOWED_MIME_TYPES = [
   "image/jpeg",
   "image/png",
@@ -327,6 +374,7 @@ export default {
           {
             publicSignupEnabled: env.PUBLIC_SIGNUP_ENABLED !== "false",
             inviteCodeRequired: Boolean(env.INVITE_CODE && env.INVITE_CODE.trim()),
+            turnstileSiteKey: env.TURNSTILE_SITE_KEY?.trim() || null,
           },
           200,
           cors
@@ -343,17 +391,31 @@ export default {
           );
         }
 
-        const rl = await checkRateLimit(
+        const clientIp = getClientIp(request);
+        const rlHour = await checkRateLimit(
           env.DB,
-          `reg:${getClientIp(request)}`,
-          5,
+          `reg:${clientIp}`,
+          3,
           60 * 60 * 1000
         );
-        if (!rl.allowed) {
+        if (!rlHour.allowed) {
           return json(
             { error: "Too many signup attempts. Please try again later." },
             429,
-            { ...cors, "Retry-After": String(rl.retryAfterSec) }
+            { ...cors, "Retry-After": String(rlHour.retryAfterSec) }
+          );
+        }
+        const rlDay = await checkRateLimit(
+          env.DB,
+          `regd:${clientIp}`,
+          5,
+          24 * 60 * 60 * 1000
+        );
+        if (!rlDay.allowed) {
+          return json(
+            { error: "Daily signup limit reached for this network." },
+            429,
+            { ...cors, "Retry-After": String(rlDay.retryAfterSec) }
           );
         }
 
@@ -361,7 +423,38 @@ export default {
           email?: string;
           password?: string;
           inviteCode?: string;
+          website?: string;
+          formRenderedAt?: number;
+          turnstileToken?: string;
         }>(request);
+
+        if (typeof body.website === "string" && body.website.trim().length > 0) {
+          return json({ error: "Unable to complete registration" }, 400, cors);
+        }
+
+        if (typeof body.formRenderedAt === "number" && Number.isFinite(body.formRenderedAt)) {
+          const dwellMs = Date.now() - body.formRenderedAt;
+          if (dwellMs >= 0 && dwellMs < 1200) {
+            return json(
+              { error: "Please take a moment before submitting." },
+              400,
+              cors
+            );
+          }
+        }
+
+        const turnstileSecret = env.TURNSTILE_SECRET_KEY?.trim();
+        if (turnstileSecret) {
+          const token =
+            typeof body.turnstileToken === "string" ? body.turnstileToken.trim() : "";
+          if (!token || !(await verifyTurnstileToken(turnstileSecret, token, clientIp))) {
+            return json(
+              { error: "Human verification failed. Please try again." },
+              403,
+              cors
+            );
+          }
+        }
 
         if (env.INVITE_CODE && env.INVITE_CODE.trim()) {
           const supplied =
@@ -375,11 +468,35 @@ export default {
           }
         }
 
+        const maxUsersRaw = env.MAX_TOTAL_USERS ? parseInt(env.MAX_TOTAL_USERS, 10) : 0;
+        if (Number.isFinite(maxUsersRaw) && maxUsersRaw > 0) {
+          const countRow = await env.DB.prepare(`SELECT COUNT(*) AS "cnt" FROM "User"`)
+            .first<{ cnt: number | null }>();
+          if (Number(countRow?.cnt ?? 0) >= maxUsersRaw) {
+            return json(
+              { error: "Public beta capacity reached. Please check back soon." },
+              403,
+              cors
+            );
+          }
+        }
+
         const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
         const password = typeof body.password === "string" ? body.password : "";
 
         if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
           return json({ error: "Please enter a valid email address" }, 400, cors);
+        }
+        const emailDomain = email.split("@")[1] || "";
+        if (DISPOSABLE_EMAIL_DOMAINS.has(emailDomain)) {
+          return json(
+            {
+              error:
+                "Disposable email addresses are not allowed. Please use a personal or work email.",
+            },
+            400,
+            cors
+          );
         }
         if (password.length < 6) {
           return json({ error: "Password must be at least 6 characters" }, 400, cors);
@@ -765,6 +882,10 @@ export default {
       }
       const userId = auth.userId;
       const isAdmin = isAdminEmail(auth.email, env);
+      const userMaxFileBytes = isAdmin
+        ? MAX_ADMIN_FILE_SIZE_BYTES
+        : MAX_FREE_FILE_SIZE_BYTES;
+      const userMaxFileLabel = isAdmin ? "10 MB" : "2 MB";
 
       // Auth: verify / password / account / export
       if (method === "GET" && path === "/api/auth/verify") {
@@ -1516,7 +1637,7 @@ export default {
           {
             configured: Boolean(env.STORAGE || isR2Configured(env)),
             mode,
-            maxSizeBytes: MAX_FILE_SIZE_BYTES,
+            maxSizeBytes: userMaxFileBytes,
             allowedTypes: ALLOWED_MIME_TYPES,
           },
           200,
@@ -1556,8 +1677,12 @@ export default {
         const contentLengthHeader = request.headers.get("Content-Length");
         if (contentLengthHeader) {
           const parsedLen = parseInt(contentLengthHeader, 10);
-          if (Number.isFinite(parsedLen) && parsedLen > MAX_FILE_SIZE_BYTES) {
-            return json({ error: "File size exceeds 10 MB limit" }, 413, cors);
+          if (Number.isFinite(parsedLen) && parsedLen > userMaxFileBytes) {
+            return json(
+              { error: `File size exceeds ${userMaxFileLabel} limit` },
+              413,
+              cors
+            );
           }
         }
 
@@ -1565,8 +1690,12 @@ export default {
         if (buf.byteLength === 0) {
           return json({ error: "Uploaded file is empty" }, 400, cors);
         }
-        if (buf.byteLength > MAX_FILE_SIZE_BYTES) {
-          return json({ error: "File size exceeds 10 MB limit" }, 413, cors);
+        if (buf.byteLength > userMaxFileBytes) {
+          return json(
+            { error: `File size exceeds ${userMaxFileLabel} limit` },
+            413,
+            cors
+          );
         }
 
         const globalBytes = await getGlobalR2Bytes(env.DB);
@@ -1587,7 +1716,7 @@ export default {
             return json(
               {
                 error:
-                  "Storage quota exceeded (50 MB free limit). Delete large files or empty Trash to free space.",
+                  "Storage quota exceeded (15 MB free limit). Delete large files or empty Trash to free space.",
               },
               413,
               cors
@@ -1659,6 +1788,7 @@ export default {
             files: rowsRes.results.map((r) => formatUserFile(r, url.origin)),
             totalCount: Number(statsRow?.totalCount ?? 0),
             totalBytes: Number(statsRow?.totalBytes ?? 0),
+            maxFileSizeBytes: userMaxFileBytes,
           },
           200,
           cors
@@ -1706,8 +1836,12 @@ export default {
         const contentLengthHeader = request.headers.get("Content-Length");
         if (contentLengthHeader) {
           const parsedLen = parseInt(contentLengthHeader, 10);
-          if (Number.isFinite(parsedLen) && parsedLen > MAX_FILE_SIZE_BYTES) {
-            return json({ error: "File size exceeds 10 MB limit" }, 413, cors);
+          if (Number.isFinite(parsedLen) && parsedLen > userMaxFileBytes) {
+            return json(
+              { error: `File size exceeds ${userMaxFileLabel} limit` },
+              413,
+              cors
+            );
           }
         }
 
@@ -1715,8 +1849,12 @@ export default {
         if (buf.byteLength === 0) {
           return json({ error: "Uploaded file is empty" }, 400, cors);
         }
-        if (buf.byteLength > MAX_FILE_SIZE_BYTES) {
-          return json({ error: "File size exceeds 10 MB limit" }, 413, cors);
+        if (buf.byteLength > userMaxFileBytes) {
+          return json(
+            { error: `File size exceeds ${userMaxFileLabel} limit` },
+            413,
+            cors
+          );
         }
 
         const globalBytes = await getGlobalR2Bytes(env.DB);
@@ -1737,7 +1875,7 @@ export default {
             return json(
               {
                 error:
-                  "Storage quota exceeded (50 MB free limit). Delete large files or empty Trash to free space.",
+                  "Storage quota exceeded (15 MB free limit). Delete large files or empty Trash to free space.",
               },
               413,
               cors
@@ -1866,8 +2004,12 @@ export default {
         if (!ALLOWED_MIME_TYPES.includes(contentType)) {
           return json({ error: "Unsupported file type" }, 400, cors);
         }
-        if (!Number.isFinite(sizeBytes) || sizeBytes <= 0 || sizeBytes > MAX_FILE_SIZE_BYTES) {
-          return json({ error: "File size exceeds 10 MB limit" }, 400, cors);
+        if (!Number.isFinite(sizeBytes) || sizeBytes <= 0 || sizeBytes > userMaxFileBytes) {
+          return json(
+            { error: `File size exceeds ${userMaxFileLabel} limit` },
+            400,
+            cors
+          );
         }
 
         const key = `users/${userId}/${Date.now()}-${randomHex(6)}-${sanitizeFilename(filename)}`;
@@ -1926,7 +2068,7 @@ export default {
             const usage = await getUserUsage(env.DB, userId, false);
             if (usage.usedBytes + serialized.length > MAX_USER_STORAGE_BYTES) {
               return json(
-                { error: "Storage quota exceeded (50 MB free limit)" },
+                { error: "Storage quota exceeded (15 MB free limit)" },
                 413,
                 cors
               );
@@ -2004,6 +2146,27 @@ export default {
       }
     };
 
+    const cleanupOrphanedR2Objects = async () => {
+      const orphans = await env.DB.prepare(
+        `SELECT "key" FROM "R2Object"
+         WHERE ("kind" = 'note' AND ("noteId" IS NULL OR NOT EXISTS (SELECT 1 FROM "Note" n WHERE n."id" = "R2Object"."noteId")))
+            OR ("kind" = 'upload' AND NOT EXISTS (SELECT 1 FROM "UserFile" f WHERE f."r2Key" = "R2Object"."key"))
+         LIMIT 200`
+      ).all<{ key: string }>();
+
+      if (orphans.results.length === 0) return;
+
+      const keys = orphans.results.map((r) => r.key);
+      if (env.STORAGE) {
+        await deleteR2Keys(env.STORAGE, keys);
+      }
+
+      const placeholders = keys.map(() => "?").join(",");
+      await env.DB.prepare(`DELETE FROM "R2Object" WHERE "key" IN (${placeholders})`)
+        .bind(...keys)
+        .run();
+    };
+
     ctx.waitUntil(
       Promise.all([
         env.DB.prepare(
@@ -2012,6 +2175,7 @@ export default {
           .bind(oneWeekAgo)
           .run(),
         cleanupExpiredTrash(),
+        cleanupOrphanedR2Objects(),
         env.DB.prepare(`DELETE FROM "RateLimit" WHERE "resetAt" < ?`)
           .bind(now)
           .run(),

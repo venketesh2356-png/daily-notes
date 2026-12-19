@@ -1,4 +1,8 @@
 import client from './client';
+import {
+  compressImageForUpload,
+  type ImageCompressionResult,
+} from '../utils/imageCompress';
 
 export interface CloudFile {
   id: number;
@@ -14,6 +18,7 @@ export interface CloudFilesListResponse {
   files: CloudFile[];
   totalCount: number;
   totalBytes: number;
+  maxFileSizeBytes?: number;
 }
 
 export const FILE_CATEGORIES = [
@@ -26,6 +31,7 @@ export const FILE_CATEGORIES = [
   { id: 'note-media', label: 'Note Media' },
 ] as const;
 
+export const MAX_FREE_CLOUD_FILE_BYTES = 2 * 1024 * 1024;
 export const MAX_CLOUD_FILE_BYTES = 10 * 1024 * 1024;
 
 export function inferCategoryFromFile(file: File): string {
@@ -56,21 +62,29 @@ export const filesApi = {
     return res.data;
   },
 
-  uploadFile: async (file: File, category?: string): Promise<CloudFile> => {
-    if (file.size > MAX_CLOUD_FILE_BYTES) {
-      throw new Error(`"${file.name}" exceeds the 10 MB per-file limit.`);
+  uploadFileWithStats: async (
+    file: File,
+    category?: string,
+    maxAllowedBytes?: number
+  ): Promise<{ file: CloudFile; compression: ImageCompressionResult }> => {
+    const compression = await compressImageForUpload(file);
+    const prepared = compression.file;
+    const limitBytes = maxAllowedBytes ?? MAX_CLOUD_FILE_BYTES;
+    if (prepared.size > limitBytes) {
+      const limitLabel = `${Math.round((limitBytes / (1024 * 1024)) * 10) / 10} MB`;
+      throw new Error(`"${file.name}" exceeds the ${limitLabel} per-file limit.`);
     }
-    const targetCategory = category || inferCategoryFromFile(file);
+    const targetCategory = category || inferCategoryFromFile(prepared);
     try {
-      const res = await client.post<CloudFile>('/files/upload', file, {
+      const res = await client.post<CloudFile>('/files/upload', prepared, {
         headers: {
-          'Content-Type': file.type || 'application/octet-stream',
-          'X-Filename': encodeURIComponent(file.name),
+          'Content-Type': prepared.type || 'application/octet-stream',
+          'X-Filename': encodeURIComponent(prepared.name),
           'X-Category': targetCategory,
         },
         transformRequest: [(data) => data],
       });
-      return res.data;
+      return { file: res.data, compression };
     } catch (err: unknown) {
       const apiErr = err as {
         response?: { data?: { error?: string } };
@@ -81,6 +95,15 @@ export const filesApi = {
       }
       throw err;
     }
+  },
+
+  uploadFile: async (
+    file: File,
+    category?: string,
+    maxAllowedBytes?: number
+  ): Promise<CloudFile> => {
+    const res = await filesApi.uploadFileWithStats(file, category, maxAllowedBytes);
+    return res.file;
   },
 
   updateFile: async (

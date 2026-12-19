@@ -1,4 +1,8 @@
 import client from './client';
+import {
+  compressImageForUpload,
+  type ImageCompressionResult,
+} from '../utils/imageCompress';
 
 export interface UploadStatusResponse {
   configured: boolean;
@@ -109,6 +113,10 @@ async function getCachedUploadStatus(): Promise<UploadStatusResponse> {
   return cachedStatusPromise;
 }
 
+export function resetUploadStatusCache(): void {
+  cachedStatusPromise = null;
+}
+
 export const uploadsApi = {
   getStatus: async (): Promise<UploadStatusResponse> => {
     const res = await client.get<UploadStatusResponse>('/uploads/status');
@@ -124,54 +132,61 @@ export const uploadsApi = {
     return res.data;
   },
 
-  uploadFile: async (file: File): Promise<string> => {
+  uploadFileWithStats: async (
+    file: File
+  ): Promise<{ publicUrl: string; compression: ImageCompressionResult }> => {
+    const compression = await compressImageForUpload(file);
+    const prepared = compression.file;
+
     const status = await getCachedUploadStatus();
     if (!status.configured || status.mode === 'inline') {
-      return compressImageToDataUrl(file);
+      const publicUrl = await compressImageToDataUrl(prepared);
+      return { publicUrl, compression };
     }
 
     try {
       if (status.mode === 'direct') {
         const res = await client.post<{ publicUrl: string }>(
           '/uploads/direct',
-          file,
+          prepared,
           {
             headers: {
-              'Content-Type': file.type || 'application/octet-stream',
-              'X-Filename': encodeURIComponent(file.name),
+              'Content-Type': prepared.type || 'application/octet-stream',
+              'X-Filename': encodeURIComponent(prepared.name),
             },
             transformRequest: [(data) => data],
           }
         );
-        return res.data.publicUrl;
+        return { publicUrl: res.data.publicUrl, compression };
       }
 
       const presigned = await uploadsApi.presignUpload({
-        filename: file.name,
-        contentType: file.type || 'application/octet-stream',
-        sizeBytes: file.size,
+        filename: prepared.name,
+        contentType: prepared.type || 'application/octet-stream',
+        sizeBytes: prepared.size,
       });
 
       const uploadRes = await fetch(presigned.uploadUrl, {
         method: 'PUT',
         headers: {
-          'Content-Type': file.type || 'application/octet-stream',
+          'Content-Type': prepared.type || 'application/octet-stream',
         },
-        body: file,
+        body: prepared,
       });
 
       if (!uploadRes.ok) {
         throw new Error(`Upload failed with status ${uploadRes.status}`);
       }
 
-      return presigned.publicUrl;
+      return { publicUrl: presigned.publicUrl, compression };
     } catch (err: unknown) {
       const apiErr = err as {
         response?: { status?: number; data?: { error?: string } };
       };
       const httpStatus = apiErr?.response?.status;
       if (httpStatus === 503) {
-        return compressImageToDataUrl(file);
+        const publicUrl = await compressImageToDataUrl(prepared);
+        return { publicUrl, compression };
       }
       if (
         (httpStatus === 413 || httpStatus === 507) &&
@@ -181,5 +196,10 @@ export const uploadsApi = {
       }
       throw err;
     }
+  },
+
+  uploadFile: async (file: File): Promise<string> => {
+    const res = await uploadsApi.uploadFileWithStats(file);
+    return res.publicUrl;
   },
 };

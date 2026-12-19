@@ -44,11 +44,20 @@ interface VerifyResponse {
 export interface AuthConfigResponse {
   publicSignupEnabled: boolean;
   inviteCodeRequired: boolean;
+  turnstileSiteKey?: string | null;
+}
+
+export interface RegisterExtras {
+  inviteCode?: string;
+  website?: string;
+  formRenderedAt?: number;
+  turnstileToken?: string;
 }
 
 export interface UsageResponse {
   usedBytes: number;
   maxBytes: number | null;
+  maxFileSizeBytes?: number;
   noteCount: number;
   maxNotes: number | null;
   percentUsed: number;
@@ -74,12 +83,15 @@ export const authApi = {
   register: async (
     email: string,
     password: string,
-    inviteCode?: string
+    extras?: RegisterExtras
   ): Promise<AuthResponse> => {
     const res = await client.post<AuthResponse>('/auth/register', {
       email,
       password,
-      ...(inviteCode ? { inviteCode } : {}),
+      ...(extras?.inviteCode ? { inviteCode: extras.inviteCode } : {}),
+      ...(extras?.website ? { website: extras.website } : {}),
+      ...(extras?.formRenderedAt ? { formRenderedAt: extras.formRenderedAt } : {}),
+      ...(extras?.turnstileToken ? { turnstileToken: extras.turnstileToken } : {}),
     });
     return res.data;
   },

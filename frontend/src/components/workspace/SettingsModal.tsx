@@ -350,7 +350,7 @@ export default function SettingsModal({
                 <span className="font-mono text-[11px] text-zinc-500">
                   {usage
                     ? `${formatByteSize(usage.usedBytes)} / ${formatByteSize(
-                        usage.maxBytes ?? 52428800
+                        usage.maxBytes ?? 15728640
                       )} · ${usage.noteCount}/${usage.maxNotes ?? 2000} items`
                     : 'Loading...'}
                 </span>
@@ -370,6 +370,9 @@ export default function SettingsModal({
                 />
               </div>
             )}
+            <p className="text-[10px] text-zinc-400">
+              Images are auto-compressed to WebP · Trash auto-purges after 30 days
+            </p>
           </section>
 
           {/* Change Password */}

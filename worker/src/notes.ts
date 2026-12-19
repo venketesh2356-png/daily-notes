@@ -6,7 +6,9 @@ const CHUNK_SIZE = 400_000;
 const HTML_MARKER = "<!--DAILY_NOTES_HTML_DOCUMENT-->";
 const HTML_LIKE = `${HTML_MARKER}%`;
 const CHUNKED_PREFIX = "<!--DAILY_NOTES_CHUNKED:";
-export const MAX_USER_STORAGE_BYTES = 50 * 1024 * 1024;
+export const MAX_USER_STORAGE_BYTES = 15 * 1024 * 1024;
+export const MAX_FREE_FILE_SIZE_BYTES = 2 * 1024 * 1024;
+export const MAX_ADMIN_FILE_SIZE_BYTES = 10 * 1024 * 1024;
 export const MAX_USER_NOTES = 2000;
 export const GLOBAL_R2_CAP_BYTES = 9 * 1024 * 1024 * 1024;
 
@@ -100,6 +102,9 @@ export async function getUserUsage(
   return {
     usedBytes,
     maxBytes: unlimited ? null : MAX_USER_STORAGE_BYTES,
+    maxFileSizeBytes: unlimited
+      ? MAX_ADMIN_FILE_SIZE_BYTES
+      : MAX_FREE_FILE_SIZE_BYTES,
     noteCount,
     maxNotes: unlimited ? null : MAX_USER_NOTES,
     percentUsed,
@@ -627,6 +632,15 @@ export async function handleCreateNote(
   }
 
   if (!unlimited) {
+    if (contentBytes > MAX_FREE_FILE_SIZE_BYTES) {
+      return json(
+        {
+          error: "Note content exceeds 2 MB free single-item limit.",
+        },
+        413,
+        cors
+      );
+    }
     const usage = await getUserUsage(db, userId, false);
     if (usage.noteCount >= MAX_USER_NOTES) {
       return json(
@@ -642,7 +656,7 @@ export async function handleCreateNote(
       return json(
         {
           error:
-            "Storage quota exceeded (50 MB free limit). Delete large HTML files or empty Trash to free space.",
+            "Storage quota exceeded (15 MB free limit). Delete large files or empty Trash to free space.",
         },
         413,
         cors
@@ -807,6 +821,15 @@ export async function handleUpdateNote(
     }
 
     const incomingBytes = new TextEncoder().encode(body.content).byteLength;
+    if (!unlimited && incomingBytes > MAX_FREE_FILE_SIZE_BYTES) {
+      return json(
+        {
+          error: "Note content exceeds 2 MB free single-item limit.",
+        },
+        413,
+        cors
+      );
+    }
     const delta = Math.max(0, incomingBytes - existingBytes);
     if (!unlimited && delta > 0) {
       const usage = await getUserUsage(db, userId, false);
@@ -814,7 +837,7 @@ export async function handleUpdateNote(
         return json(
           {
             error:
-              "Storage quota exceeded (50 MB free limit). Delete large HTML files or empty Trash to free space.",
+              "Storage quota exceeded (15 MB free limit). Delete large files or empty Trash to free space.",
           },
           413,
           cors

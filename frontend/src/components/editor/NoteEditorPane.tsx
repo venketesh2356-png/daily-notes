@@ -1813,11 +1813,21 @@ export default function NoteEditorPane({
                   if (!file) return;
                   setUploadingImage(true);
                   try {
-                    const publicUrl = await uploadsApi.uploadFile(file);
+                    const { publicUrl, compression } =
+                      await uploadsApi.uploadFileWithStats(file);
                     const alt = file.name.replace(/\.[^.]+$/, '') || 'image';
                     insertBlock(`![${alt}](${publicUrl})\n`);
                     setShowImagePopover(false);
-                    toast.success('Image uploaded');
+                    if (compression.wasCompressed) {
+                      const pct = Math.round(
+                        ((compression.originalBytes - compression.compressedBytes) /
+                          compression.originalBytes) *
+                          100
+                      );
+                      toast.success(`Image uploaded (saved ${pct}% via WebP)`);
+                    } else {
+                      toast.success('Image uploaded');
+                    }
                   } catch (err: unknown) {
                     const msg =
                       (err as { response?: { data?: { error?: string } } })

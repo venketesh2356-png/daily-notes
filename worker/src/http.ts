@@ -6,6 +6,9 @@ export interface WorkerEnv extends Cloudflare.Env {
   PUBLIC_SIGNUP_ENABLED?: string;
   INVITE_CODE?: string;
   ADMIN_EMAILS?: string;
+  TURNSTILE_SITE_KEY?: string;
+  TURNSTILE_SECRET_KEY?: string;
+  MAX_TOTAL_USERS?: string;
   R2_ACCOUNT_ID?: string;
   R2_ACCESS_KEY_ID?: string;
   R2_SECRET_ACCESS_KEY?: string;
