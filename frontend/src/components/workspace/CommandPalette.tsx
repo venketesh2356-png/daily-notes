@@ -12,6 +12,7 @@ import {
   CloudIcon,
   FileTextIcon,
   GlobeIcon,
+  GraduationCapIcon,
   GridIcon,
   HeadphonesIcon,
   HomeIcon,
@@ -243,6 +244,13 @@ function CommandPaletteDialog({
         label: 'Go to Knowledge Graph',
         icon: <NetworkIcon size={14} />,
         onSelect: () => setView('graph'),
+      },
+      {
+        id: 'nav-study',
+        section: 'Navigate',
+        label: 'Go to Read-Later & Flashcards',
+        icon: <GraduationCapIcon size={14} />,
+        onSelect: () => setView('study'),
       },
       {
         id: 'nav-vault',

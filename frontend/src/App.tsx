@@ -24,6 +24,7 @@ import NoteListPane from './components/workspace/NoteListPane';
 import SettingsModal from './components/workspace/SettingsModal';
 import Sidebar from './components/workspace/Sidebar';
 import SplitReferencePane from './components/editor/SplitReferencePane';
+import StudyHubView from './components/workspace/StudyHubView';
 import TaskBoardView from './components/workspace/TaskBoardView';
 import TemplateGalleryModal from './components/workspace/TemplateGalleryModal';
 import VaultView from './components/workspace/VaultView';
@@ -194,6 +195,7 @@ export default function App() {
     activeView === 'board' ||
     activeView === 'canvas' ||
     activeView === 'graph' ||
+    activeView === 'study' ||
     activeView === 'vault' ||
     activeView === 'finance' ||
     activeView === 'toolkit' ||
@@ -887,6 +889,11 @@ export default function App() {
             setSelectedNoteId(note.id);
           }}
           onOpenSplitNote={handleOpenSplitNote}
+        />
+      ) : activeView === 'study' && !zenMode ? (
+        <StudyHubView
+          notes={allActiveNotes}
+          onSaveToNote={handleSaveToolToNote}
         />
       ) : activeView === 'vault' && !zenMode ? (
         <VaultView onSaveToNote={handleSaveToolToNote} />

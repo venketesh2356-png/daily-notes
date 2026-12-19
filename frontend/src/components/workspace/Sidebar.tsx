@@ -12,6 +12,7 @@ import {
   CloudIcon,
   FileTextIcon,
   GlobeIcon,
+  GraduationCapIcon,
   HomeIcon,
   InboxIcon,
   KanbanIcon,
@@ -325,6 +326,7 @@ export default function Sidebar({
             {renderPrimaryNav('board', 'Task Board', <KanbanIcon size={14} />)}
             {renderPrimaryNav('canvas', 'Canvas Studio', <PenToolIcon size={14} />)}
             {renderPrimaryNav('graph', 'Knowledge Graph', <NetworkIcon size={14} />)}
+            {renderPrimaryNav('study', 'Read & Study', <GraduationCapIcon size={14} />)}
             {renderPrimaryNav('vault', 'Vault & Snippets', <BookmarkIcon size={14} />)}
             {renderPrimaryNav('finance', 'Money & Bills', <WalletIcon size={14} />)}
             {renderPrimaryNav('toolkit', 'Work Toolkit', <WrenchIcon size={14} />)}

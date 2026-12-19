@@ -35,6 +35,34 @@ export interface BookmarkItem {
   category: string;
   notes?: string;
   createdAt: string;
+  status?: 'unread' | 'reading' | 'done';
+  isFavorite?: boolean;
+  readMinutes?: number;
+  highlights?: string[];
+  finishedAt?: string;
+}
+
+export type FlashcardRating = 'again' | 'hard' | 'good' | 'easy';
+
+export interface FlashcardItem {
+  id: string;
+  deck: string;
+  front: string;
+  back: string;
+  sourceNoteId?: number;
+  intervalDays: number;
+  easeFactor: number;
+  repetitions: number;
+  dueDate: string; // YYYY-MM-DD
+  lastReviewedAt?: string;
+  createdAt: string;
+}
+
+export interface FlashcardState {
+  cards: FlashcardItem[];
+  totalReviewed: number;
+  streakDays: number;
+  lastStudyDate?: string; // YYYY-MM-DD
 }
 
 export interface SnippetItem {
@@ -139,4 +167,33 @@ export const DEFAULT_EXPENSES: ExpenseTrackerState = {
   entries: [],
   categoryBudgets: {},
   subscriptions: [],
+};
+
+export const DEFAULT_FLASHCARDS: FlashcardState = {
+  cards: [
+    {
+      id: 'fc-welcome-sm2',
+      deck: 'Getting Started',
+      front: 'How does SM-2 spaced repetition schedule reviews?',
+      back: 'Easy and Good ratings expand your review interval (1d → 6d → longer), while Again resets the card so you see tougher concepts more often.',
+      intervalDays: 0,
+      easeFactor: 2.5,
+      repetitions: 0,
+      dueDate: getTodayDateKey(),
+      createdAt: new Date().toISOString(),
+    },
+    {
+      id: 'fc-welcome-extract',
+      deck: 'Getting Started',
+      front: 'How can you auto-extract flashcards from your notes?',
+      back: 'Write either "Q: Question" followed by "A: Answer" on the next line, or "Term :: Definition" on a single line, then click Auto-Extract from Notes.',
+      intervalDays: 0,
+      easeFactor: 2.5,
+      repetitions: 0,
+      dueDate: getTodayDateKey(),
+      createdAt: new Date().toISOString(),
+    },
+  ],
+  totalReviewed: 0,
+  streakDays: 0,
 };

@@ -17,6 +17,7 @@ import {
   CopyIcon,
   DownloadIcon,
   ExternalLinkIcon,
+  GraduationCapIcon,
   PanelLeftIcon,
   PlusIcon,
   SaveIcon,
@@ -284,6 +285,21 @@ export default function VaultView({ onSaveToNote }: VaultViewProps) {
       <div className="flex-1 overflow-y-auto p-4 sm:p-6">
         {subTab === 'bookmarks' && (
           <div className="max-w-5xl mx-auto space-y-4">
+            <div className="rounded-2xl border border-indigo-200/80 dark:border-indigo-900/60 bg-indigo-50/70 dark:bg-indigo-950/30 px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2 text-xs text-indigo-900 dark:text-indigo-200">
+                <GraduationCapIcon size={15} className="text-indigo-600 dark:text-indigo-400 shrink-0" />
+                <span>
+                  Want reading status, highlights &amp; spaced-repetition flashcards synced with these bookmarks?
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setView('study')}
+                className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium shrink-0"
+              >
+                Open Read &amp; Study →
+              </button>
+            </div>
             <form
               onSubmit={handleAddBookmark}
               className="rounded-2xl border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-[#161922] p-4 grid grid-cols-1 sm:grid-cols-12 gap-2.5"
