@@ -1,12 +1,38 @@
 {
+  "id": "/",
   "name": "Daily Notes — Daily Work OS",
   "short_name": "Daily Notes",
-  "description": "All-in-One Daily Work OS: Visual notes, 10 MB HTML library, Kanban & habits, canvas studio, vault, and work toolkit.",
+  "description": "All-in-One Daily Work OS: Visual notes, 10 MB HTML library, Cloud Files & PDFs, Money & Subscriptions, Kanban & habits, canvas studio, vault, and work toolkit.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#0f1117",
   "theme_color": "#4f46e5",
   "orientation": "portrait-primary",
+  "categories": ["productivity", "utilities", "finance"],
+  "shortcuts": [
+    {
+      "name": "New Note",
+      "short_name": "New Note",
+      "description": "Create a new note in Daily Notes OS",
+      "url": "/?view=all",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Cloud Files & PDFs",
+      "short_name": "Files",
+      "description": "Open your R2 Cloud Files & PDF Vault",
+      "url": "/?view=files",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Money & Bills",
+      "short_name": "Money",
+      "description": "Track expenses, budgets & subscriptions",
+      "url": "/?view=finance",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
+    }
+  ],
   "icons": [
     {
       "src": "/icon-192.png",

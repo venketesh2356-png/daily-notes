@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { workspaceApi, type WorkspaceModuleResponse } from '../api/workspace';
+import {
+  enqueueOfflineWorkspaceModule,
+  isNetworkError,
+} from '../utils/offlineStore';
 
 export function useCloudModule<T>(moduleKey: string, defaultValue: T) {
   const queryClient = useQueryClient();
@@ -62,10 +66,16 @@ export function useCloudModule<T>(moduleKey: string, defaultValue: T) {
       setSyncing(true);
       saveTimerRef.current = window.setTimeout(async () => {
         try {
+          if (typeof navigator !== 'undefined' && !navigator.onLine) {
+            await enqueueOfflineWorkspaceModule(moduleKey, next);
+            return;
+          }
           const saved = await workspaceApi.saveModule<T>(moduleKey, next);
           queryClient.setQueryData(['workspace', moduleKey], saved);
-        } catch {
-          // keep local copy if offline
+        } catch (err) {
+          if (isNetworkError(err)) {
+            await enqueueOfflineWorkspaceModule(moduleKey, next);
+          }
         } finally {
           setSyncing(false);
         }

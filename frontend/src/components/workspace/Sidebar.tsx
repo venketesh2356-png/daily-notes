@@ -22,6 +22,7 @@ import {
   PlusIcon,
   SearchIcon,
   SettingsIcon,
+  SmartphoneIcon,
   SparklesIcon,
   StarIcon,
   SunIcon,
@@ -58,6 +59,11 @@ interface SidebarProps {
   onOpenImportHtml: () => void;
   onOpenSettings: () => void;
   onLogout: () => void;
+  isOnline?: boolean;
+  pendingSyncCount?: number;
+  canInstallApp?: boolean;
+  isIosInstallable?: boolean;
+  onInstallApp?: () => void;
 }
 
 export default function Sidebar({
@@ -73,6 +79,11 @@ export default function Sidebar({
   onOpenImportHtml,
   onOpenSettings,
   onLogout,
+  isOnline = true,
+  pendingSyncCount = 0,
+  canInstallApp = false,
+  isIosInstallable = false,
+  onInstallApp,
 }: SidebarProps) {
   const {
     theme,
@@ -97,6 +108,7 @@ export default function Sidebar({
   const [showTagForm, setShowTagForm] = useState(false);
   const [tagName, setTagName] = useState('');
   const [tagColor, setTagColor] = useState('#6366f1');
+  const [showIosTip, setShowIosTip] = useState(false);
 
   const templates = getNoteTemplates();
 
@@ -552,10 +564,53 @@ export default function Sidebar({
         </button>
       </div>
 
-      {/* Footer: Archive, Trash, Settings, Sign Out */}
+      {/* Footer: Archive, Trash, Install App, Status, Settings, Sign Out */}
       <div className="p-2.5 border-t border-zinc-200/70 dark:border-zinc-800/70 space-y-0.5 shrink-0">
         {renderPrimaryNav('archived', 'Archive', <ArchiveIcon size={14} />, stats?.archived)}
         {renderPrimaryNav('trash', 'Trash', <TrashIcon size={14} />, stats?.trash)}
+
+        {(canInstallApp || isIosInstallable) && (
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                if (canInstallApp && onInstallApp) {
+                  onInstallApp();
+                } else {
+                  setShowIosTip((v) => !v);
+                }
+              }}
+              className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[12px] font-semibold bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/60 hover:bg-indigo-100 dark:hover:bg-indigo-950/80 transition-colors"
+            >
+              <SmartphoneIcon size={14} />
+              <span>Install App</span>
+            </button>
+            {showIosTip && isIosInstallable && !canInstallApp && (
+              <div className="mt-1 px-2.5 py-2 rounded-lg bg-zinc-100 dark:bg-[#0f1117] border border-zinc-200 dark:border-zinc-800 text-[11px] text-zinc-600 dark:text-zinc-300 leading-snug">
+                Tap Safari&apos;s <strong>Share</strong> icon, then choose{' '}
+                <strong>Add to Home Screen</strong>.
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="flex items-center justify-between px-2.5 py-1 text-[11px] text-zinc-400">
+          <span className="inline-flex items-center gap-1.5">
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                isOnline ? 'bg-emerald-500' : 'bg-amber-500'
+              }`}
+            />
+            <span>
+              {isOnline
+                ? pendingSyncCount > 0
+                  ? `Syncing (${pendingSyncCount})`
+                  : 'Online'
+                : `Offline${pendingSyncCount > 0 ? ` · ${pendingSyncCount} pending` : ''}`}
+            </span>
+          </span>
+        </div>
+
         <button
           type="button"
           onClick={() => {

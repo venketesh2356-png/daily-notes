@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { authApi } from './api/auth';
 import { foldersApi } from './api/folders';
 import { notesApi } from './api/notes';
-import type { GetNotesParams, UpdateNotePayload } from './api/notes';
+import type { CreateNotePayload, GetNotesParams, UpdateNotePayload } from './api/notes';
 import { remindersApi } from './api/reminders';
 import { tagsApi } from './api/tags';
+import { workspaceApi } from './api/workspace';
 import AmbientAudioDock from './components/workspace/AmbientAudioDock';
 import CalendarView from './components/workspace/CalendarView';
 import CanvasStudioView from './components/workspace/CanvasStudioView';
@@ -24,12 +25,23 @@ import Sidebar from './components/workspace/Sidebar';
 import TaskBoardView from './components/workspace/TaskBoardView';
 import VaultView from './components/workspace/VaultView';
 import WorkToolkitView from './components/workspace/WorkToolkitView';
-import { MinimizeIcon } from './components/ui/Icons';
+import { MinimizeIcon, WifiOffIcon } from './components/ui/Icons';
+import { useOfflineAndPwa } from './hooks/useOfflineAndPwa';
 import { useReminderPoller } from './hooks/useReminderPoller';
 import Login from './pages/Login';
 import { useUIStore } from './store/uiStore';
 import type { Folder, Note, Tag, User } from './types';
 import { isChunkedContent, isHtmlDocument } from './utils/htmlImport';
+import {
+  clearAllOfflineData,
+  enqueueOfflineCreateNote,
+  enqueueOfflineUpdateNote,
+  flushOfflineQueue,
+  isNetworkError,
+  offlineCacheGet,
+  offlineCacheSet,
+  withOfflineCache,
+} from './utils/offlineStore';
 import type { NoteTemplate } from './utils/templates';
 
 export default function App() {
@@ -43,6 +55,16 @@ export default function App() {
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [importHtmlOpen, setImportHtmlOpen] = useState(false);
+  const [syncingOffline, setSyncingOffline] = useState(false);
+  const syncingRef = useRef(false);
+
+  const {
+    isOnline,
+    pendingCount,
+    canInstallPrompt,
+    isIosInstallable,
+    triggerInstall,
+  } = useOfflineAndPwa();
 
   const {
     activeView,
@@ -82,9 +104,18 @@ export default function App() {
       .then((res) => {
         if (!cancelled) {
           setUser(res.user);
+          void offlineCacheSet('auth:user', res.user);
         }
       })
-      .catch(() => {
+      .catch(async (err) => {
+        if (cancelled) return;
+        if (isNetworkError(err)) {
+          const cachedUser = await offlineCacheGet<User>('auth:user');
+          if (cachedUser && !cancelled) {
+            setUser(cachedUser);
+            return;
+          }
+        }
         if (!cancelled) {
           localStorage.removeItem('authToken');
           setAuthToken(null);
@@ -164,14 +195,20 @@ export default function App() {
 
   const { data: notes = [], isLoading: notesLoading } = useQuery({
     queryKey: ['notes', notesQueryParams],
-    queryFn: () => notesApi.getNotes(notesQueryParams),
+    queryFn: () =>
+      withOfflineCache(`notes:${JSON.stringify(notesQueryParams)}`, () =>
+        notesApi.getNotes(notesQueryParams)
+      ),
     enabled: isAuthenticated && !isOsFullView,
   });
 
   // Also fetch recent active notes (including HTML files) for Command Palette & Hub
   const { data: allActiveNotes = [] } = useQuery({
     queryKey: ['notes', 'palette'],
-    queryFn: () => notesApi.getNotes({ view: 'all', includeHtml: true, limit: 150 }),
+    queryFn: () =>
+      withOfflineCache('notes:palette', () =>
+        notesApi.getNotes({ view: 'all', includeHtml: true, limit: 150 })
+      ),
     enabled: isAuthenticated,
   });
 
@@ -187,19 +224,19 @@ export default function App() {
 
   const { data: stats } = useQuery({
     queryKey: ['notes', 'stats'],
-    queryFn: () => notesApi.getStats(),
+    queryFn: () => withOfflineCache('notes:stats', () => notesApi.getStats()),
     enabled: isAuthenticated,
   });
 
   const { data: folders = [] } = useQuery({
     queryKey: ['folders'],
-    queryFn: () => foldersApi.getFolders(),
+    queryFn: () => withOfflineCache('folders', () => foldersApi.getFolders()),
     enabled: isAuthenticated,
   });
 
   const { data: tags = [] } = useQuery({
     queryKey: ['tags'],
-    queryFn: () => tagsApi.getTags(),
+    queryFn: () => withOfflineCache('tags', () => tagsApi.getTags()),
     enabled: isAuthenticated,
   });
 
@@ -210,12 +247,16 @@ export default function App() {
 
   const needsFullFetch = Boolean(
     selectedNoteId !== null &&
+      selectedNoteId > 0 &&
       (!selectedNoteInList || isChunkedContent(selectedNoteInList.content))
   );
 
   const { data: fetchedSelectedNote, isFetching: fetchingFullNote } = useQuery({
     queryKey: ['note', selectedNoteId],
-    queryFn: () => notesApi.getNoteById(selectedNoteId!),
+    queryFn: () =>
+      withOfflineCache(`note:${selectedNoteId}`, () =>
+        notesApi.getNoteById(selectedNoteId!)
+      ),
     enabled: isAuthenticated && needsFullFetch,
   });
 
@@ -234,25 +275,119 @@ export default function App() {
     ]);
   }, [queryClient]);
 
+  const syncOfflineChanges = useCallback(async () => {
+    if (syncingRef.current || !isAuthenticated || !navigator.onLine) return;
+    syncingRef.current = true;
+    setSyncingOffline(true);
+    try {
+      const result = await flushOfflineQueue({
+        createNote: (payload) => notesApi.createNote(payload),
+        updateNote: (id, payload) => notesApi.updateNote(id, payload),
+        saveWorkspaceModule: (key, data) => workspaceApi.saveModule(key, data),
+      });
+      if (result.createdIdMap.size > 0 && selectedNoteId !== null) {
+        const mappedId = result.createdIdMap.get(selectedNoteId);
+        if (mappedId !== undefined) {
+          setSelectedNoteId(mappedId);
+        }
+      }
+      if (result.syncedCount > 0) {
+        await invalidateWorkspace();
+        await queryClient.invalidateQueries({ queryKey: ['workspace'] });
+        toast.success(
+          result.syncedCount === 1
+            ? 'Synced 1 offline change'
+            : `Synced ${result.syncedCount} offline changes`
+        );
+      }
+    } finally {
+      syncingRef.current = false;
+      setSyncingOffline(false);
+    }
+  }, [invalidateWorkspace, isAuthenticated, queryClient, selectedNoteId, setSelectedNoteId]);
+
+  useEffect(() => {
+    if (isAuthenticated && isOnline && pendingCount > 0) {
+      void syncOfflineChanges();
+    }
+  }, [isAuthenticated, isOnline, pendingCount, syncOfflineChanges]);
+
   const handleCreateNote = async (
     template?: NoteTemplate,
     customDateIso?: string
   ) => {
+    const payload: CreateNotePayload = {
+      title: template?.title ?? 'Untitled Note',
+      content: template?.content ?? '',
+      icon: template?.icon ?? null,
+      noteDate: customDateIso ?? new Date().toISOString(),
+      folderId:
+        activeView === 'folder' && typeof activeFolderId === 'number'
+          ? activeFolderId
+          : null,
+      isFavorite: activeView === 'favorites',
+      tagIds:
+        activeView === 'tag' && activeTagId !== null ? [activeTagId] : [],
+      checklistItems: template?.checklistItems ?? [],
+    };
+
+    const createOfflineDraft = async () => {
+      const tempId = -Date.now();
+      const nowIso = new Date().toISOString();
+      const folderObj =
+        typeof payload.folderId === 'number'
+          ? folders.find((f) => f.id === payload.folderId) ?? null
+          : null;
+      const offlineNote: Note = {
+        id: tempId,
+        title: payload.title ?? 'Untitled Note',
+        content: payload.content ?? '',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        noteDate: payload.noteDate ?? nowIso,
+        userId: user?.id ?? 0,
+        folderId: payload.folderId ?? null,
+        isPinned: false,
+        isFavorite: Boolean(payload.isFavorite),
+        isArchived: false,
+        isTrashed: false,
+        trashedAt: null,
+        icon: payload.icon ?? null,
+        coverColor: null,
+        folder: folderObj,
+        tags: [],
+        reminders: [],
+        checklistItems: payload.checklistItems ?? [],
+      };
+      await enqueueOfflineCreateNote(tempId, payload);
+      queryClient.setQueryData<Note[]>(['notes', notesQueryParams], (old) => [
+        offlineNote,
+        ...(old ?? []),
+      ]);
+      queryClient.setQueryData<Note[]>(['notes', 'palette'], (old) => [
+        offlineNote,
+        ...(old ?? []),
+      ]);
+      queryClient.setQueryData<Note>(['note', tempId], offlineNote);
+      if (
+        isOsFullView ||
+        activeView === 'html' ||
+        activeView === 'archived' ||
+        activeView === 'trash'
+      ) {
+        setView('all');
+      }
+      setSelectedNoteId(tempId);
+      toast('Saved offline — will sync when online');
+    };
+
+    if (!navigator.onLine) {
+      await createOfflineDraft();
+      return;
+    }
+
     try {
-      const created = await notesApi.createNote({
-        title: template?.title ?? 'Untitled Note',
-        content: template?.content ?? '',
-        icon: template?.icon ?? null,
-        noteDate: customDateIso ?? new Date().toISOString(),
-        folderId:
-          activeView === 'folder' && typeof activeFolderId === 'number'
-            ? activeFolderId
-            : null,
-        isFavorite: activeView === 'favorites',
-        tagIds:
-          activeView === 'tag' && activeTagId !== null ? [activeTagId] : [],
-        checklistItems: template?.checklistItems ?? [],
-      });
+      const created = await notesApi.createNote(payload);
 
       if (
         isOsFullView ||
@@ -268,21 +403,75 @@ export default function App() {
       setSelectedNoteId(created.id);
       await invalidateWorkspace();
       toast.success('Note created');
-    } catch {
+    } catch (err) {
+      if (isNetworkError(err)) {
+        await createOfflineDraft();
+        return;
+      }
       toast.error('Failed to create note');
     }
   };
 
+  const applyOptimisticNoteUpdate = useCallback(
+    (id: number, data: UpdateNotePayload) => {
+      const nowIso = new Date().toISOString();
+      const patchNote = (n: Note): Note =>
+        n.id !== id
+          ? n
+          : {
+              ...n,
+              ...(data.title !== undefined ? { title: data.title } : {}),
+              ...(data.content !== undefined ? { content: data.content } : {}),
+              ...(data.noteDate !== undefined ? { noteDate: data.noteDate } : {}),
+              ...(data.folderId !== undefined ? { folderId: data.folderId } : {}),
+              ...(data.icon !== undefined ? { icon: data.icon } : {}),
+              ...(data.coverColor !== undefined
+                ? { coverColor: data.coverColor }
+                : {}),
+              ...(data.isPinned !== undefined ? { isPinned: data.isPinned } : {}),
+              ...(data.isFavorite !== undefined
+                ? { isFavorite: data.isFavorite }
+                : {}),
+              ...(data.isArchived !== undefined
+                ? { isArchived: data.isArchived }
+                : {}),
+              ...(data.checklistItems !== undefined
+                ? { checklistItems: data.checklistItems }
+                : {}),
+              updatedAt: nowIso,
+            };
+
+      queryClient.setQueryData<Note | undefined>(['note', id], (old) =>
+        old ? patchNote(old) : old
+      );
+      queryClient.setQueriesData({ queryKey: ['notes'] }, (old: unknown) =>
+        Array.isArray(old) ? old.map((item) => patchNote(item as Note)) : old
+      );
+    },
+    [queryClient]
+  );
+
   const handleUpdateNote = async (id: number, data: UpdateNotePayload) => {
+    if (!navigator.onLine || id < 0) {
+      await enqueueOfflineUpdateNote(id, data);
+      applyOptimisticNoteUpdate(id, data);
+      return;
+    }
+
     try {
       await notesApi.updateNote(id, data);
       await invalidateWorkspace();
       if (selectedNoteId === id) {
         await queryClient.invalidateQueries({ queryKey: ['note', id] });
       }
-    } catch {
+    } catch (err) {
+      if (isNetworkError(err)) {
+        await enqueueOfflineUpdateNote(id, data);
+        applyOptimisticNoteUpdate(id, data);
+        return;
+      }
       toast.error('Failed to save changes');
-      throw new Error('Failed to update note');
+      throw new Error('Failed to update note', { cause: err });
     }
   };
 
@@ -530,6 +719,7 @@ export default function App() {
     setSelectedNoteId(null);
     setZenMode(false);
     queryClient.clear();
+    void clearAllOfflineData();
   };
 
   if (verifyingAuth) {
@@ -546,6 +736,7 @@ export default function App() {
         onLogin={(token, loggedInUser) => {
           setAuthToken(token);
           setUser(loggedInUser);
+          void offlineCacheSet('auth:user', loggedInUser);
         }}
       />
     );
@@ -569,14 +760,53 @@ export default function App() {
           onOpenImportHtml={() => setImportHtmlOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
           onLogout={handleLogout}
+          isOnline={isOnline}
+          pendingSyncCount={pendingCount}
+          canInstallApp={canInstallPrompt}
+          isIosInstallable={isIosInstallable}
+          onInstallApp={() => {
+            void triggerInstall().then((outcome) => {
+              if (outcome === 'accepted') {
+                toast.success('Daily Notes installed!');
+              }
+            });
+          }}
         />
       )}
 
       <div
-        className={`flex-1 min-w-0 h-full flex overflow-hidden ${
+        className={`flex-1 min-w-0 h-full flex flex-col overflow-hidden ${
           !zenMode && (!selectedNoteId || isOsFullView) ? 'pb-14 md:pb-0' : ''
         }`}
       >
+        {(!isOnline || pendingCount > 0) && (
+          <div
+            className={`px-4 py-1.5 text-[11px] font-medium flex items-center justify-between gap-2 shrink-0 border-b ${
+              !isOnline
+                ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200 border-amber-200/80 dark:border-amber-900/60'
+                : 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-200 border-indigo-200/80 dark:border-indigo-900/60'
+            }`}
+          >
+            <span className="inline-flex items-center gap-1.5 truncate">
+              <WifiOffIcon size={13} />
+              {!isOnline
+                ? `Offline mode — cached notes stay readable and edits queue locally${pendingCount > 0 ? ` (${pendingCount} pending)` : ''}.`
+                : syncingOffline
+                  ? `Back online — syncing ${pendingCount} queued change${pendingCount === 1 ? '' : 's'}...`
+                  : `${pendingCount} offline change${pendingCount === 1 ? '' : 's'} ready to sync.`}
+            </span>
+            {isOnline && pendingCount > 0 && !syncingOffline && (
+              <button
+                type="button"
+                onClick={() => void syncOfflineChanges()}
+                className="px-2 py-0.5 rounded bg-indigo-600 text-white text-[10px] font-semibold shrink-0"
+              >
+                Sync Now
+              </button>
+            )}
+          </div>
+        )}
+        <div className="flex-1 min-h-0 min-w-0 flex overflow-hidden">
       {activeView === 'hub' && !zenMode ? (
         <CommandHubView
           user={user}
@@ -686,6 +916,7 @@ export default function App() {
           </div>
         </div>
       )}
+        </div>
       </div>
 
       {zenMode && (
