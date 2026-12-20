@@ -1061,6 +1061,7 @@ export default function App() {
         <InsightsView
           folders={folders}
           tags={tags}
+          onSaveToNote={handleSaveToolToNote}
           onOpenNote={(note) => {
             setView(isHtmlDocument(note.content) ? 'html' : 'all');
             setSelectedNoteId(note.id);

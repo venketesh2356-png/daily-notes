@@ -943,11 +943,12 @@ export const TOOL_GUIDES: ToolGuideEntry[] = [
     category: 'Calendar, Insights & Style',
     title: 'Workspace Insights & Streaks',
     emoji: '📈',
-    tagline: 'Analytics dashboard tracking your writing streak, total notes, word count, notebooks, and tags.',
-    whenToUse: 'Check weekly momentum, see which topics you write about most, and stay motivated.',
+    tagline: 'Analytics dashboard with a 1-Click Weekly Review Generator combining Notes, Tasks, Habits, Time Blocks, Money, and Study.',
+    whenToUse: 'Run a Sunday review in one click, check writing momentum, see which topics you focus on, and track streaks.',
     howToSteps: [
-      'Review top KPI cards: Current Streak, Total Notes, Total Words, and Active Notebooks.',
-      'Toggle "Include Archived" in the header if you want older archived notes counted too.',
+      'Click "1-Click Save Review Note" on the Weekly Review banner to save your Last 7 Days digest straight into Notes.',
+      'Or click "Customize & Preview" to switch periods (Last 7 Days / This Week / Last Week / Last 30 Days) and toggle sections.',
+      'Review top KPI cards, click any square in the 12-week heatmap to jump to notes from that day, and toggle "Include Archived".',
       'Check notebook & tag distribution bars to spot where your energy goes.',
     ],
     example: {
@@ -957,6 +958,7 @@ export const TOOL_GUIDES: ToolGuideEntry[] = [
       outcome: 'Spot gaps, celebrate milestones, and review top tags.',
     },
     subTools: [
+      { name: '1-Click Weekly Review Generator', desc: 'Compiles Notes (wiki-linked), completed & open tasks, habits, time blocks, spending, and study reviews into a structured note with reflection prompts.' },
       { name: 'Writing Streak Counter', desc: 'Tracks consecutive active writing days automatically.' },
       { name: 'Notebook & Tag Breakdown', desc: 'Shows counts and share across your knowledge areas.' },
       { name: 'Include Archived Toggle', desc: 'Compare active-only stats vs your lifetime archive.' },

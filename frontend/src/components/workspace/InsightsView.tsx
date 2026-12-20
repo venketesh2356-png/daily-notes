@@ -1,22 +1,46 @@
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { notesApi } from '../../api/notes';
+import { useCloudModule } from '../../hooks/useCloudModule';
 import { useUIStore } from '../../store/uiStore';
 import type { Folder, Note, Tag } from '../../types';
+import {
+  DEFAULT_BOOKMARKS,
+  DEFAULT_EXPENSES,
+  DEFAULT_FLASHCARDS,
+  DEFAULT_HABITS,
+  DEFAULT_KANBAN_TASKS,
+  getTodayDateKey,
+  type BookmarkItem,
+  type ExpenseTrackerState,
+  type FlashcardState,
+  type HabitItem,
+  type KanbanTask,
+  type TimeBlocksByDate,
+} from '../../types/workspace';
 import { getWordStats } from '../../utils/templates';
+import {
+  buildWeeklyReviewMarkdown,
+  computeWeeklyReview,
+} from '../../utils/weeklyReview';
 import {
   CheckSquareIcon,
   FileTextIcon,
   FlameIcon,
   PanelLeftIcon,
+  SaveIcon,
+  SparklesIcon,
 } from '../ui/Icons';
 import ToggleSwitch from '../ui/ToggleSwitch';
 import { ToolGuideButton } from '../ui/ToolGuide';
+
+const WeeklyReviewModal = lazy(() => import('./WeeklyReviewModal'));
 
 interface InsightsViewProps {
   folders: Folder[];
   tags: Tag[];
   onOpenNote: (note: Note) => void;
+  onSaveToNote: (title: string, content: string, icon?: string) => Promise<void>;
 }
 
 function toDayKey(d: Date): string {
@@ -30,11 +54,40 @@ export default function InsightsView({
   folders,
   tags,
   onOpenNote,
+  onSaveToNote,
 }: InsightsViewProps) {
   const { sidebarCollapsed, toggleSidebar, setMobileSidebarOpen, setView } =
     useUIStore();
   const [includeArchived, setIncludeArchived] = useState(true);
   const [selectedDayKey, setSelectedDayKey] = useState<string | null>(null);
+  const [reviewModalOpen, setReviewModalOpen] = useState(false);
+  const [savingReview, setSavingReview] = useState(false);
+  const [todayKey] = useState(() => getTodayDateKey());
+
+  const { data: kanbanTasks } = useCloudModule<KanbanTask[]>(
+    'kanban',
+    DEFAULT_KANBAN_TASKS
+  );
+  const { data: habits } = useCloudModule<HabitItem[]>(
+    'habits',
+    DEFAULT_HABITS
+  );
+  const { data: timeBlocks } = useCloudModule<TimeBlocksByDate>(
+    'timeblocks',
+    {}
+  );
+  const { data: expenses } = useCloudModule<ExpenseTrackerState>(
+    'expenses',
+    DEFAULT_EXPENSES
+  );
+  const { data: flashcards } = useCloudModule<FlashcardState>(
+    'flashcards',
+    DEFAULT_FLASHCARDS
+  );
+  const { data: bookmarks } = useCloudModule<BookmarkItem[]>(
+    'bookmarks',
+    DEFAULT_BOOKMARKS
+  );
 
   const { data: activeNotes = [], isLoading: loadingActive } = useQuery({
     queryKey: ['notes', 'insights', 'all'],
@@ -160,6 +213,44 @@ export default function InsightsView({
     ...folders.map((f) => f.noteCount ?? 0)
   );
 
+  const last7Review = useMemo(
+    () =>
+      computeWeeklyReview({
+        period: 'last-7',
+        todayKey,
+        notes,
+        kanbanTasks,
+        habits,
+        timeBlocks,
+        expenses,
+        flashcards,
+        bookmarks,
+        currentStreak: metrics.currentStreak,
+      }),
+    [
+      todayKey,
+      notes,
+      kanbanTasks,
+      habits,
+      timeBlocks,
+      expenses,
+      flashcards,
+      bookmarks,
+      metrics.currentStreak,
+    ]
+  );
+
+  const handleQuickSaveReview = async () => {
+    if (savingReview) return;
+    setSavingReview(true);
+    try {
+      const md = buildWeeklyReviewMarkdown(last7Review);
+      await onSaveToNote(last7Review.suggestedTitle, md, '🗓️');
+    } finally {
+      setSavingReview(false);
+    }
+  };
+
   return (
     <div className="flex-1 h-full flex flex-col bg-white dark:bg-[#0f1117] min-w-0 overflow-hidden">
       <header className="h-12 px-4 flex items-center justify-between border-b border-zinc-200/80 dark:border-zinc-800/80 shrink-0">
@@ -189,8 +280,16 @@ export default function InsightsView({
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setReviewModalOpen(true)}
+            className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/70 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-950/70 text-xs font-medium text-indigo-700 dark:text-indigo-300 transition-colors"
+          >
+            <SparklesIcon size={13} />
+            <span>Weekly Review</span>
+          </button>
           <ToolGuideButton guideId="insights" />
-          <div className="w-48">
+          <div className="w-44">
             <ToggleSwitch
               checked={includeArchived}
               onChange={() => setIncludeArchived((v) => !v)}
@@ -201,6 +300,74 @@ export default function InsightsView({
       </header>
 
       <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        {/* 1-Click Weekly Review Hero Banner */}
+        <section className="p-5 rounded-2xl border border-indigo-200/80 dark:border-indigo-900/60 bg-gradient-to-r from-indigo-50/80 via-white to-violet-50/70 dark:from-indigo-950/35 dark:via-[#13151d] dark:to-violet-950/25 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-2 min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                <SparklesIcon size={15} className="text-indigo-600 dark:text-indigo-400" />
+                Weekly Review Digest
+              </span>
+              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 tabular-nums">
+                {last7Review.momentumScore}/100 · {last7Review.momentumLabel}
+              </span>
+              <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                {last7Review.rangeLabel}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-600 dark:text-zinc-300 tabular-nums">
+              <span className="px-2.5 py-1 rounded-lg bg-white/80 dark:bg-[#0f1117]/80 border border-zinc-200/70 dark:border-zinc-800">
+                📝 <strong>{last7Review.notesWritten}</strong> notes ·{' '}
+                {last7Review.totalWords.toLocaleString()} words
+              </span>
+              <span className="px-2.5 py-1 rounded-lg bg-white/80 dark:bg-[#0f1117]/80 border border-zinc-200/70 dark:border-zinc-800">
+                ✅ <strong>{last7Review.noteTasksDone + last7Review.kanbanDone}</strong> tasks done
+              </span>
+              <span className="px-2.5 py-1 rounded-lg bg-white/80 dark:bg-[#0f1117]/80 border border-zinc-200/70 dark:border-zinc-800">
+                🔥 <strong>{last7Review.overallHabitPct}%</strong> habit rate
+              </span>
+              {last7Review.money.entryCount > 0 ? (
+                <span className="px-2.5 py-1 rounded-lg bg-white/80 dark:bg-[#0f1117]/80 border border-zinc-200/70 dark:border-zinc-800">
+                  💸{' '}
+                  <strong>
+                    {last7Review.money.currency}
+                    {Math.round(last7Review.money.totalExpense).toLocaleString('en-IN')}
+                  </strong>{' '}
+                  spent
+                </span>
+              ) : (
+                last7Review.study.cardsReviewed > 0 && (
+                  <span className="px-2.5 py-1 rounded-lg bg-white/80 dark:bg-[#0f1117]/80 border border-zinc-200/70 dark:border-zinc-800">
+                    🎓 <strong>{last7Review.study.cardsReviewed}</strong> cards reviewed
+                  </span>
+                )
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={savingReview}
+              onClick={() => void handleQuickSaveReview()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold shadow-xs transition-colors"
+            >
+              <SaveIcon size={13} />
+              <span>
+                {savingReview ? 'Generating...' : '1-Click Save Review Note'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setReviewModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#0f1117] hover:border-indigo-400 text-xs font-medium text-zinc-700 dark:text-zinc-200 transition-colors"
+            >
+              <SparklesIcon size={13} />
+              <span>Customize & Preview</span>
+            </button>
+          </div>
+        </section>
+
         {/* Top Metric Cards */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="p-4 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 bg-[#f7f8fa]/70 dark:bg-[#13151d]">
@@ -394,6 +561,24 @@ export default function InsightsView({
           </section>
         </div>
       </div>
+
+      {reviewModalOpen && (
+        <Suspense fallback={null}>
+          <WeeklyReviewModal
+            todayKey={todayKey}
+            notes={notes}
+            kanbanTasks={kanbanTasks}
+            habits={habits}
+            timeBlocks={timeBlocks}
+            expenses={expenses}
+            flashcards={flashcards}
+            bookmarks={bookmarks}
+            currentStreak={metrics.currentStreak}
+            onSaveToNote={onSaveToNote}
+            onClose={() => setReviewModalOpen(false)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }
