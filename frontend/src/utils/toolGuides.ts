@@ -160,6 +160,7 @@ export const TOOL_GUIDES: ToolGuideEntry[] = [
       { name: 'Preview Mode', desc: 'Clean distraction-free reading layout with clickable checkboxes and wiki-links.' },
       { name: 'Image Block', desc: 'Upload photos directly to Cloudflare R2 or paste any https:// URL and press Enter.' },
       { name: 'Checklist & Backlinks Panel', desc: 'Bottom drawer for standalone tasks and automatic incoming/outgoing [[links]].' },
+      { name: 'Daily Journal Auto-Rollover', desc: 'Opening Today creates today’s journal automatically and offers 1-click carryover of unfinished tasks from yesterday.' },
       { name: 'Reminders & Pins', desc: 'Set browser reminder alerts, pin notes to top, favorite, archive, or duplicate.' },
     ],
     proTip: 'Type [[Note Title]] to link notes together — clicking a missing link creates that note automatically!',

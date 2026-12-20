@@ -46,6 +46,7 @@ interface CommandHubViewProps {
   recentHtmlFiles: Note[];
   onOpenNote: (note: Note) => void;
   onCreateNote: () => void;
+  onOpenTodayJournal?: () => void;
   onOpenImportHtml: () => void;
   onOpenSettings: () => void;
   onStartTour?: () => void;
@@ -66,6 +67,7 @@ export default function CommandHubView({
   recentHtmlFiles,
   onOpenNote,
   onCreateNote,
+  onOpenTodayJournal,
   onOpenImportHtml,
   onOpenSettings,
   onStartTour,
@@ -305,7 +307,17 @@ export default function CommandHubView({
                 second: '2-digit',
               })}
             </div>
-            <div className="flex sm:justify-end gap-2 mt-2">
+            <div className="flex flex-wrap sm:justify-end gap-2 mt-2">
+              {onOpenTodayJournal && (
+                <button
+                  type="button"
+                  onClick={onOpenTodayJournal}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/35 hover:bg-amber-100 dark:hover:bg-amber-950/60 text-amber-800 dark:text-amber-200 text-xs font-medium transition-colors"
+                >
+                  <span aria-hidden="true">☀️</span>
+                  <span>Today&rsquo;s Journal</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onCreateNote}

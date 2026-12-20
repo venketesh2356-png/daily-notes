@@ -26,6 +26,14 @@ import {
 } from '../../utils/noteCrypto';
 import { exportNoteToPdf } from '../../utils/pdfExport';
 import { countKeywordOccurrences } from '../../utils/keywordSearch';
+import {
+  dismissRolloverToday,
+  findPreviousUnfinishedTasks,
+  isNoteFromToday,
+  isRolloverDismissedToday,
+  mergeRolloverTasksIntoNote,
+  toLocalDateKey,
+} from '../../utils/dailyRollover';
 import MarkdownPreview from './MarkdownPreview';
 import ChecklistPanel from './ChecklistPanel';
 import BacklinksPanel from './BacklinksPanel';
@@ -131,6 +139,7 @@ function getCoverClass(coverColor: string | null): string | null {
 
 interface NoteEditorPaneProps {
   note: Note | null;
+  userId?: number;
   loadingFullNote?: boolean;
   allNotes: Note[];
   folders: Folder[];
@@ -158,6 +167,7 @@ interface NoteEditorPaneProps {
 
 export default function NoteEditorPane({
   note,
+  userId,
   loadingFullNote = false,
   allNotes,
   folders,
@@ -222,6 +232,14 @@ export default function NoteEditorPane({
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [lockModalOpen, setLockModalOpen] = useState(false);
   const [flashcardsModalOpen, setFlashcardsModalOpen] = useState(false);
+  const [showRolloverPreview, setShowRolloverPreview] = useState(false);
+  const [rolloverDeselectedIds, setRolloverDeselectedIds] = useState<Set<string>>(
+    () => new Set()
+  );
+  const [dismissedRolloverKey, setDismissedRolloverKey] = useState<string | null>(
+    null
+  );
+  const [pullingRollover, setPullingRollover] = useState(false);
   const [sessionLock, setSessionLock] = useState<{
     noteId: number;
     passphrase: string;
@@ -449,9 +467,27 @@ export default function NoteEditorPane({
   const isNoteSynced = note !== null && syncedNoteId === note.id;
   const activeTitle = isNoteSynced ? title : (note?.title ?? '');
   const activeContent = isNoteSynced ? content : (note?.content ?? '');
-  const activeChecklist = isNoteSynced ? checklistItems : (note?.checklistItems ?? []);
+  const activeChecklist = useMemo(
+    () => (isNoteSynced ? checklistItems : (note?.checklistItems ?? [])),
+    [isNoteSynced, checklistItems, note?.checklistItems]
+  );
 
   const stats = useMemo(() => getWordStats(activeContent), [activeContent]);
+  const todayDateKey = useMemo(() => toLocalDateKey(new Date()), []);
+
+  const rollover = useMemo(() => {
+    if (!note || note.isTrashed || note.isArchived || !isNoteFromToday(note)) {
+      return { tasks: [], sourceDateKey: null, sourceDateLabel: '' };
+    }
+    if (isHtmlDocument(activeContent) || isEncryptedContent(activeContent)) {
+      return { tasks: [], sourceDateKey: null, sourceDateLabel: '' };
+    }
+    return findPreviousUnfinishedTasks(allNotes, {
+      id: note.id,
+      content: activeContent,
+      checklistItems: activeChecklist,
+    });
+  }, [note, allNotes, activeContent, activeChecklist]);
 
   if (!note) {
     const templates = getNoteTemplates();
@@ -1968,6 +2004,154 @@ export default function NoteEditorPane({
           </div>
         );
       })()}
+
+      {/* Daily Journal Auto-Rollover Banner */}
+      {!isLockedView &&
+        !isHtmlDoc &&
+        !isReadOnly &&
+        rollover.tasks.length > 0 &&
+        rollover.sourceDateKey &&
+        dismissedRolloverKey !== `${todayDateKey}:${rollover.sourceDateKey}` &&
+        !isRolloverDismissedToday(userId, todayDateKey, rollover.sourceDateKey) && (() => {
+          const sourceKey = rollover.sourceDateKey;
+          const chosenTasks = rollover.tasks.filter(
+            (t) => !rolloverDeselectedIds.has(t.id)
+          );
+          const handlePullRollover = async () => {
+            if (chosenTasks.length === 0) {
+              toast('Select at least one task to pull forward.');
+              return;
+            }
+            setPullingRollover(true);
+            try {
+              const merged = mergeRolloverTasksIntoNote(
+                { content: activeContent, checklistItems: activeChecklist },
+                chosenTasks,
+                rollover.sourceDateLabel
+              );
+              const totalPulled = merged.pulledChecklist + merged.pulledInline;
+              if (totalPulled === 0) {
+                toast('Those tasks are already in today’s journal.');
+                return;
+              }
+              if (saveTimerRef.current !== null) {
+                window.clearTimeout(saveTimerRef.current);
+                saveTimerRef.current = null;
+              }
+              pendingPayloadRef.current = null;
+              setContent(merged.content);
+              setChecklistItems(merged.checklistItems);
+              if (merged.pulledInline > 0) {
+                setVisualSyncTick((t) => t + 1);
+              }
+              const cleanItems = merged.checklistItems
+                .filter((item) => item.text.trim().length > 0)
+                .map((item, idx) => ({
+                  text: item.text.trim(),
+                  completed: item.completed,
+                  position: idx,
+                }));
+              setSaveState('saving');
+              await onUpdateNote(note.id, {
+                ...(merged.pulledInline > 0 ? { content: merged.content } : {}),
+                ...(merged.pulledChecklist > 0 ? { checklistItems: cleanItems } : {}),
+              });
+              setSaveState('saved');
+              setShowRolloverPreview(false);
+              setRolloverDeselectedIds(new Set());
+              toast.success(
+                `Rolled over ${totalPulled} ${totalPulled === 1 ? 'task' : 'tasks'} from ${rollover.sourceDateLabel}`
+              );
+            } catch {
+              setSaveState('dirty');
+              toast.error('Failed to roll over tasks');
+            } finally {
+              setPullingRollover(false);
+            }
+          };
+
+          return (
+            <div className="px-4 py-2 bg-indigo-50/85 dark:bg-indigo-950/35 border-b border-indigo-200/80 dark:border-indigo-900/60 shrink-0 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 text-indigo-950 dark:text-indigo-100 min-w-0">
+                  <span aria-hidden="true">☀️</span>
+                  <span className="font-medium truncate">
+                    {rollover.tasks.length} unfinished{' '}
+                    {rollover.tasks.length === 1 ? 'task' : 'tasks'} from{' '}
+                    <strong>{rollover.sourceDateLabel}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowRolloverPreview((v) => !v)}
+                    className="text-[11px] font-medium text-indigo-600 dark:text-indigo-300 hover:underline shrink-0"
+                  >
+                    {showRolloverPreview ? 'Hide list' : 'Review'}
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={pullingRollover || chosenTasks.length === 0}
+                    onClick={() => void handlePullRollover()}
+                    className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold disabled:opacity-50 transition-colors"
+                  >
+                    {pullingRollover
+                      ? 'Pulling...'
+                      : showRolloverPreview
+                        ? `Pull Selected (${chosenTasks.length})`
+                        : `Pull All (${rollover.tasks.length})`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      dismissRolloverToday(userId, todayDateKey, sourceKey);
+                      setDismissedRolloverKey(`${todayDateKey}:${sourceKey}`);
+                    }}
+                    title="Dismiss for today"
+                    className="p-1 rounded text-indigo-500 hover:bg-indigo-200/50 dark:hover:bg-indigo-900/50 transition-colors"
+                  >
+                    <XIcon size={12} />
+                  </button>
+                </div>
+              </div>
+
+              {showRolloverPreview && (
+                <div className="grid sm:grid-cols-2 gap-1.5 max-h-40 overflow-y-auto pt-1 border-t border-indigo-200/60 dark:border-indigo-900/50">
+                  {rollover.tasks.map((task) => {
+                    const checked = !rolloverDeselectedIds.has(task.id);
+                    return (
+                      <label
+                        key={task.id}
+                        className="flex items-center gap-2 px-2.5 py-1 rounded-lg bg-white/80 dark:bg-[#0f1117]/70 border border-indigo-100 dark:border-indigo-900/40 text-[11px] cursor-pointer min-w-0"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            setRolloverDeselectedIds((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(task.id)) next.delete(task.id);
+                              else next.add(task.id);
+                              return next;
+                            })
+                          }
+                          className="h-3.5 w-3.5 rounded accent-indigo-600 shrink-0"
+                        />
+                        <span className="truncate flex-1 text-zinc-800 dark:text-zinc-200">
+                          {task.text}
+                        </span>
+                        <span className="text-[9px] uppercase tracking-wider text-zinc-400 shrink-0">
+                          {task.source === 'checklist' ? 'Checklist' : 'Note'}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
       {/* Editor & Preview Area */}
       <div className="flex-1 min-h-0 flex overflow-hidden relative">

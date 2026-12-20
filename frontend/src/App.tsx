@@ -23,6 +23,12 @@ import { useReminderPoller } from './hooks/useReminderPoller';
 import { useUIStore } from './store/uiStore';
 import type { Folder, Note, Tag, User } from './types';
 import {
+  buildDailyJournalTemplate,
+  hasAutoCreatedToday,
+  markAutoCreatedToday,
+  toLocalDateKey,
+} from './utils/dailyRollover';
+import {
   hasCompletedFeatureTour,
   markFeatureTourCompleted,
 } from './utils/featureTour';
@@ -80,6 +86,7 @@ export default function App() {
   const [splitNoteId, setSplitNoteId] = useState<number | null>(null);
   const [syncingOffline, setSyncingOffline] = useState(false);
   const syncingRef = useRef(false);
+  const autoCreatingTodayRef = useRef(false);
 
   const {
     isOnline,
@@ -488,6 +495,32 @@ export default function App() {
       toast.error('Failed to create note');
     }
   };
+
+  // Auto-create today's Daily Journal once per day when opening an empty "Today" view
+  useEffect(() => {
+    if (
+      !isAuthenticated ||
+      !user ||
+      activeView !== 'today' ||
+      notesLoading ||
+      searchQuery.trim() ||
+      notes.length > 0
+    ) {
+      return;
+    }
+    const todayKey = toLocalDateKey(new Date());
+    if (hasAutoCreatedToday(user.id, todayKey) || autoCreatingTodayRef.current) {
+      return;
+    }
+
+    autoCreatingTodayRef.current = true;
+    markAutoCreatedToday(user.id, todayKey);
+    const tpl = buildDailyJournalTemplate();
+    void handleCreateNote(tpl).finally(() => {
+      autoCreatingTodayRef.current = false;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, user, activeView, notesLoading, notes.length, searchQuery]);
 
   const applyOptimisticNoteUpdate = useCallback(
     (id: number, data: UpdateNotePayload) => {
@@ -949,6 +982,7 @@ export default function App() {
             setSelectedNoteId(note.id);
           }}
           onCreateNote={() => void handleCreateNote()}
+          onOpenTodayJournal={() => setView('today')}
           onOpenImportHtml={() => setImportHtmlOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
           onStartTour={handleStartTour}
@@ -1028,11 +1062,15 @@ export default function App() {
             >
               <NoteListPane
                 notes={notes}
+                allNotes={allActiveNotes}
                 folders={folders}
                 tags={tags}
                 loading={notesLoading}
                 onSelectNote={(id) => setSelectedNoteId(id)}
                 onCreateNote={() => void handleCreateNote()}
+                onCreateTodayJournal={() =>
+                  void handleCreateNote(buildDailyJournalTemplate())
+                }
                 onOpenImportHtml={() => setImportHtmlOpen(true)}
                 onTogglePin={(note) =>
                   void handleUpdateNote(note.id, { isPinned: !note.isPinned })
@@ -1058,6 +1096,7 @@ export default function App() {
           >
             <NoteEditorPane
               note={selectedNote}
+              userId={user?.id}
               loadingFullNote={Boolean(
                 selectedNote &&
                   isChunkedContent(selectedNote.content) &&

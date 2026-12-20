@@ -4,6 +4,7 @@ import type { Folder, Note, SortOption, Tag } from '../../types';
 import { formatRelativeTime, stripMarkdown } from '../../utils/templates';
 import { isHtmlDocument } from '../../utils/htmlImport';
 import { isEncryptedContent } from '../../utils/noteCrypto';
+import { findPreviousUnfinishedTasks } from '../../utils/dailyRollover';
 import { ToolGuideButton } from '../ui/ToolGuide';
 import {
   ArchiveIcon,
@@ -26,11 +27,13 @@ import {
 
 interface NoteListPaneProps {
   notes: Note[];
+  allNotes?: Note[];
   folders: Folder[];
   tags: Tag[];
   loading: boolean;
   onSelectNote: (id: number) => void;
   onCreateNote: () => void;
+  onCreateTodayJournal?: () => void;
   onOpenImportHtml: () => void;
   onTogglePin: (note: Note) => void;
   onToggleFavorite: (note: Note) => void;
@@ -43,11 +46,13 @@ interface NoteListPaneProps {
 
 export default function NoteListPane({
   notes,
+  allNotes = [],
   folders,
   tags,
   loading,
   onSelectNote,
   onCreateNote,
+  onCreateTodayJournal,
   onOpenImportHtml,
   onTogglePin,
   onToggleFavorite,
@@ -104,6 +109,13 @@ export default function NoteListPane({
 
   const hasActiveFilters =
     filterHasTasks || filterHasReminders || filterPinnedOnly || filterHtmlOnly;
+
+  const pendingRollover = useMemo(() => {
+    if (activeView !== 'today' || allNotes.length === 0) {
+      return { tasks: [], sourceDateKey: null, sourceDateLabel: '' };
+    }
+    return findPreviousUnfinishedTasks(allNotes, null);
+  }, [activeView, allNotes]);
 
   const getHeaderTitle = (): string => {
     switch (activeView) {
@@ -541,6 +553,24 @@ export default function NoteListPane({
                   <UploadIcon size={13} />
                   <span>Import HTML Files</span>
                 </button>
+              ) : activeView === 'today' ? (
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={onCreateTodayJournal ?? onCreateNote}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium transition-colors"
+                  >
+                    <span>☀️</span>
+                    <span>Start Today&rsquo;s Journal</span>
+                  </button>
+                  {pendingRollover.tasks.length > 0 && (
+                    <p className="text-[11px] text-indigo-600 dark:text-indigo-400">
+                      {pendingRollover.tasks.length} unfinished{' '}
+                      {pendingRollover.tasks.length === 1 ? 'task' : 'tasks'} from{' '}
+                      {pendingRollover.sourceDateLabel} ready to roll over
+                    </p>
+                  )}
+                </div>
               ) : (
                 <button
                   type="button"
