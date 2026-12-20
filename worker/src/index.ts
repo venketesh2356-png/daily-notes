@@ -21,12 +21,16 @@ import {
   getUserUsage,
   GLOBAL_R2_CAP_BYTES,
   handleCreateNote,
+  handleCreateNoteVersion,
   handleDeleteNote,
+  handleDeleteNoteVersion,
   handleDuplicateNote,
   handleEmptyTrash,
   handleListNotes,
+  handleListNoteVersions,
   handleNoteStats,
   handleRestoreNote,
+  handleRestoreNoteVersion,
   handleTodayNotes,
   handleTrashNote,
   handleUpdateNote,
@@ -1239,6 +1243,41 @@ export default {
             .run();
           return json({ shared: false }, 200, cors);
         }
+      }
+
+      const noteVersionsMatch = /^\/api\/notes\/(\d+)\/versions$/.exec(path);
+      if (noteVersionsMatch) {
+        const noteId = parseInt(noteVersionsMatch[1], 10);
+        if (method === "GET") {
+          return handleListNoteVersions(env.DB, userId, noteId, cors);
+        }
+        if (method === "POST") {
+          const body = await parseJsonBody(request);
+          return handleCreateNoteVersion(env.DB, userId, noteId, body, cors);
+        }
+      }
+
+      const noteVersionRestoreMatch =
+        /^\/api\/notes\/(\d+)\/versions\/(\d+)\/restore$/.exec(path);
+      if (noteVersionRestoreMatch && method === "POST") {
+        const noteId = parseInt(noteVersionRestoreMatch[1], 10);
+        const versionId = parseInt(noteVersionRestoreMatch[2], 10);
+        return handleRestoreNoteVersion(
+          env.DB,
+          env.STORAGE,
+          userId,
+          noteId,
+          versionId,
+          cors
+        );
+      }
+
+      const noteVersionIdMatch =
+        /^\/api\/notes\/(\d+)\/versions\/(\d+)$/.exec(path);
+      if (noteVersionIdMatch && method === "DELETE") {
+        const noteId = parseInt(noteVersionIdMatch[1], 10);
+        const versionId = parseInt(noteVersionIdMatch[2], 10);
+        return handleDeleteNoteVersion(env.DB, userId, noteId, versionId, cors);
       }
 
       const noteActionMatch = /^\/api\/notes\/(\d+)\/(duplicate|trash|restore)$/.exec(path);

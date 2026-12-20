@@ -153,3 +153,18 @@ CREATE TABLE IF NOT EXISTS "UserFile" (
 );
 
 CREATE INDEX IF NOT EXISTS "UserFile_userId_idx" ON "UserFile"("userId", "createdAt" DESC);
+
+CREATE TABLE IF NOT EXISTS "NoteVersion" (
+  "id" INTEGER PRIMARY KEY AUTOINCREMENT,
+  "noteId" INTEGER NOT NULL REFERENCES "Note"("id") ON DELETE CASCADE,
+  "userId" INTEGER NOT NULL REFERENCES "User"("id") ON DELETE CASCADE,
+  "title" TEXT NOT NULL,
+  "content" TEXT NOT NULL,
+  "label" TEXT,
+  "wordCount" INTEGER NOT NULL DEFAULT 0,
+  "charCount" INTEGER NOT NULL DEFAULT 0,
+  "createdAt" TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS "NoteVersion_noteId_createdAt_idx" ON "NoteVersion"("noteId", "createdAt" DESC);
+CREATE INDEX IF NOT EXISTS "NoteVersion_userId_idx" ON "NoteVersion"("userId");

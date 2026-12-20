@@ -74,6 +74,17 @@ export interface Note {
   checklistItems: ChecklistItem[];
 }
 
+export interface NoteVersion {
+  id: number;
+  noteId: number;
+  title: string;
+  content: string;
+  label: string | null;
+  wordCount: number;
+  charCount: number;
+  createdAt: string;
+}
+
 export interface NoteStats {
   all: number;
   today: number;

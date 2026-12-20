@@ -589,6 +589,20 @@ export default function App() {
     }
   };
 
+  const handleNoteSynced = useCallback(
+    (updated: Note) => {
+      queryClient.setQueryData<Note>(['note', updated.id], updated);
+      queryClient.setQueriesData({ queryKey: ['notes'] }, (old: unknown) =>
+        Array.isArray(old)
+          ? old.map((item) => ((item as Note).id === updated.id ? updated : item))
+          : old
+      );
+      void offlineCacheSet(`note:${updated.id}`, updated);
+      void invalidateWorkspace();
+    },
+    [queryClient, invalidateWorkspace]
+  );
+
   const handleDuplicateNote = async (id: number) => {
     try {
       const copy = await notesApi.duplicateNote(id);
@@ -1106,6 +1120,7 @@ export default function App() {
               folders={folders}
               tags={tags}
               onUpdateNote={handleUpdateNote}
+              onNoteSynced={handleNoteSynced}
               onDuplicateNote={handleDuplicateNote}
               onTrashNote={handleTrashNote}
               onRestoreNote={handleRestoreNote}

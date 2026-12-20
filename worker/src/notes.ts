@@ -6,6 +6,10 @@ const CHUNK_SIZE = 400_000;
 const HTML_MARKER = "<!--DAILY_NOTES_HTML_DOCUMENT-->";
 const HTML_LIKE = `${HTML_MARKER}%`;
 const CHUNKED_PREFIX = "<!--DAILY_NOTES_CHUNKED:";
+const ENCRYPTED_PREFIX = "<!--DAILY_NOTES_ENCRYPTED_V1-->";
+const MAX_VERSIONS_PER_NOTE = 25;
+const AUTO_VERSION_INTERVAL_MS = 5 * 60 * 1000;
+const MAX_VERSIONABLE_BYTES = R2_NOTE_THRESHOLD;
 export const MAX_USER_STORAGE_BYTES = 15 * 1024 * 1024;
 export const MAX_FREE_FILE_SIZE_BYTES = 2 * 1024 * 1024;
 export const MAX_ADMIN_FILE_SIZE_BYTES = 10 * 1024 * 1024;
@@ -794,11 +798,20 @@ export async function handleUpdateNote(
   const sets: string[] = [];
   const binds: unknown[] = [];
 
+  const nextTitle =
+    typeof body.title === "string"
+      ? body.title.trim().slice(0, 200) || "Untitled Note"
+      : existing.title;
+  const contentProvided =
+    typeof body.content === "string" && !isChunkedPlaceholder(body.content);
+  const nextContent = contentProvided ? (body.content as string) : existing.content;
+  const shouldCheckAutoVersion = typeof body.title === "string" || contentProvided;
+
   if (typeof body.title === "string") {
     sets.push(`"title" = ?`);
-    binds.push(body.title.trim().slice(0, 200) || "Untitled Note");
+    binds.push(nextTitle);
   }
-  if (typeof body.content === "string" && !isChunkedPlaceholder(body.content)) {
+  if (contentProvided) {
     const existingR2Key = extractR2Key(existing.content);
     let existingBytes = new TextEncoder().encode(existing.content).byteLength;
     let existingR2Bytes = 0;
@@ -820,7 +833,7 @@ export async function handleUpdateNote(
       existingBytes = Number(chunkRow?.bytes ?? 0);
     }
 
-    const incomingBytes = new TextEncoder().encode(body.content).byteLength;
+    const incomingBytes = new TextEncoder().encode(nextContent).byteLength;
     if (!unlimited && incomingBytes > MAX_FREE_FILE_SIZE_BYTES) {
       return json(
         {
@@ -845,7 +858,7 @@ export async function handleUpdateNote(
       }
     }
 
-    if (storage && body.content.length > R2_NOTE_THRESHOLD) {
+    if (storage && nextContent.length > R2_NOTE_THRESHOLD) {
       const r2Delta = Math.max(0, incomingBytes - existingR2Bytes);
       if (r2Delta > 0) {
         const globalBytes = await getGlobalR2Bytes(db);
@@ -867,7 +880,7 @@ export async function handleUpdateNote(
       storage,
       userId,
       noteId,
-      body.content
+      nextContent
     );
     sets.push(`"content" = ?`);
     binds.push(storedContent);
@@ -900,6 +913,10 @@ export async function handleUpdateNote(
   }
 
   const now = new Date().toISOString();
+
+  if (shouldCheckAutoVersion) {
+    await maybeRecordAutoVersion(db, existing, nextTitle, nextContent, now);
+  }
 
   if (body.isArchived !== undefined) {
     const archived = Boolean(body.isArchived);
@@ -1093,6 +1110,337 @@ export async function handleDeleteNote(
       storage,
       r2Rows.results.map((r) => r.key)
     );
+  }
+  return json(null, 204, cors);
+}
+
+// ── Note Version History ("Time Machine") ─────────────────────────────────
+
+export interface NoteVersionRow {
+  id: number;
+  noteId: number;
+  userId: number;
+  title: string;
+  content: string;
+  label: string | null;
+  wordCount: number;
+  charCount: number;
+  createdAt: string;
+}
+
+function isVersionableContent(content: string): boolean {
+  if (content.startsWith(HTML_MARKER)) return false;
+  if (isChunkedPlaceholder(content)) return false;
+  if (content.length > MAX_VERSIONABLE_BYTES) return false;
+  return true;
+}
+
+function countVersionStats(content: string): {
+  wordCount: number;
+  charCount: number;
+} {
+  if (content.startsWith(ENCRYPTED_PREFIX)) {
+    return { wordCount: 0, charCount: 0 };
+  }
+  const trimmed = content.trim();
+  return {
+    wordCount: trimmed ? trimmed.split(/\s+/).length : 0,
+    charCount: content.length,
+  };
+}
+
+async function pruneNoteVersions(
+  db: D1Database,
+  noteId: number
+): Promise<void> {
+  await db
+    .prepare(
+      `DELETE FROM "NoteVersion"
+       WHERE "noteId" = ?
+         AND "id" NOT IN (
+           SELECT "id" FROM "NoteVersion"
+           WHERE "noteId" = ?
+           ORDER BY "id" DESC
+           LIMIT ?
+         )`
+    )
+    .bind(noteId, noteId, MAX_VERSIONS_PER_NOTE)
+    .run();
+}
+
+async function insertNoteVersion(
+  db: D1Database,
+  userId: number,
+  noteId: number,
+  title: string,
+  content: string,
+  label: string | null,
+  createdAt: string
+): Promise<NoteVersionRow> {
+  const { wordCount, charCount } = countVersionStats(content);
+  const res = await db
+    .prepare(
+      `INSERT INTO "NoteVersion" ("noteId", "userId", "title", "content", "label", "wordCount", "charCount", "createdAt")
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .bind(noteId, userId, title, content, label, wordCount, charCount, createdAt)
+    .run();
+  const id = Number(res.meta.last_row_id);
+  await pruneNoteVersions(db, noteId);
+  return {
+    id,
+    noteId,
+    userId,
+    title,
+    content,
+    label,
+    wordCount,
+    charCount,
+    createdAt,
+  };
+}
+
+async function maybeRecordAutoVersion(
+  db: D1Database,
+  existing: NoteRow,
+  nextTitle: string,
+  nextContent: string,
+  nowIso: string
+): Promise<void> {
+  try {
+    if (nextTitle === existing.title && nextContent === existing.content) {
+      return;
+    }
+    const existingTitleTrim = existing.title.trim();
+    if (
+      !existing.content.trim() &&
+      (!existingTitleTrim || existingTitleTrim === "Untitled Note")
+    ) {
+      return;
+    }
+    if (!isVersionableContent(existing.content)) {
+      return;
+    }
+
+    const latest = await db
+      .prepare(
+        `SELECT "id", "title", "content", "createdAt"
+         FROM "NoteVersion"
+         WHERE "noteId" = ?
+         ORDER BY "id" DESC
+         LIMIT 1`
+      )
+      .bind(existing.id)
+      .first<{ id: number; title: string; content: string; createdAt: string }>();
+
+    if (
+      latest &&
+      latest.title === existing.title &&
+      latest.content === existing.content
+    ) {
+      return;
+    }
+
+    let shouldRecord = !latest;
+    if (latest) {
+      const ageMs = Date.parse(nowIso) - Date.parse(latest.createdAt);
+      const lenDelta = Math.abs(existing.content.length - nextContent.length);
+      const droppedRatio =
+        existing.content.length > 0
+          ? Math.max(0, existing.content.length - nextContent.length) /
+            existing.content.length
+          : 0;
+      shouldRecord =
+        Number.isNaN(ageMs) ||
+        ageMs >= AUTO_VERSION_INTERVAL_MS ||
+        lenDelta >= 250 ||
+        (existing.content.length >= 120 && droppedRatio >= 0.3);
+    }
+
+    if (!shouldRecord) return;
+
+    await insertNoteVersion(
+      db,
+      existing.userId,
+      existing.id,
+      existing.title,
+      existing.content,
+      null,
+      nowIso
+    );
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        level: "error",
+        action: "auto_note_version",
+        noteId: existing.id,
+        error: err instanceof Error ? err.message : String(err),
+      })
+    );
+  }
+}
+
+export async function handleListNoteVersions(
+  db: D1Database,
+  userId: number,
+  noteId: number,
+  cors: Record<string, string>
+): Promise<Response> {
+  const note = await db
+    .prepare(`SELECT "id", "content" FROM "Note" WHERE "id" = ? AND "userId" = ?`)
+    .bind(noteId, userId)
+    .first<{ id: number; content: string }>();
+  if (!note) {
+    return json({ error: "Note not found" }, 404, cors);
+  }
+
+  const res = await db
+    .prepare(
+      `SELECT "id", "noteId", "userId", "title", "content", "label", "wordCount", "charCount", "createdAt"
+       FROM "NoteVersion"
+       WHERE "noteId" = ? AND "userId" = ?
+       ORDER BY "id" DESC
+       LIMIT ?`
+    )
+    .bind(noteId, userId, MAX_VERSIONS_PER_NOTE)
+    .all<NoteVersionRow>();
+
+  return json(
+    {
+      versions: res.results,
+      maxVersions: MAX_VERSIONS_PER_NOTE,
+      versionable: isVersionableContent(note.content),
+    },
+    200,
+    cors
+  );
+}
+
+export async function handleCreateNoteVersion(
+  db: D1Database,
+  userId: number,
+  noteId: number,
+  body: Record<string, unknown>,
+  cors: Record<string, string>
+): Promise<Response> {
+  const note = await db
+    .prepare(
+      `SELECT "id", "userId", "title", "content" FROM "Note" WHERE "id" = ? AND "userId" = ?`
+    )
+    .bind(noteId, userId)
+    .first<NoteRow>();
+  if (!note) {
+    return json({ error: "Note not found" }, 404, cors);
+  }
+  if (!isVersionableContent(note.content)) {
+    return json(
+      {
+        error:
+          "Version history is only available for standard notes under 100 KB.",
+      },
+      400,
+      cors
+    );
+  }
+
+  const label =
+    typeof body.label === "string"
+      ? body.label.trim().slice(0, 60) || "Manual snapshot"
+      : "Manual snapshot";
+  const now = new Date().toISOString();
+
+  const created = await insertNoteVersion(
+    db,
+    userId,
+    noteId,
+    note.title,
+    note.content,
+    label,
+    now
+  );
+  return json(created, 201, cors);
+}
+
+export async function handleRestoreNoteVersion(
+  db: D1Database,
+  storage: R2Bucket | undefined,
+  userId: number,
+  noteId: number,
+  versionId: number,
+  cors: Record<string, string>
+): Promise<Response> {
+  const existing = await db
+    .prepare(`SELECT * FROM "Note" WHERE "id" = ? AND "userId" = ?`)
+    .bind(noteId, userId)
+    .first<NoteRow>();
+  if (!existing) {
+    return json({ error: "Note not found" }, 404, cors);
+  }
+
+  const version = await db
+    .prepare(
+      `SELECT "id", "noteId", "userId", "title", "content", "label", "wordCount", "charCount", "createdAt"
+       FROM "NoteVersion"
+       WHERE "id" = ? AND "noteId" = ? AND "userId" = ?`
+    )
+    .bind(versionId, noteId, userId)
+    .first<NoteVersionRow>();
+  if (!version) {
+    return json({ error: "Version not found" }, 404, cors);
+  }
+
+  const now = new Date().toISOString();
+  let safetyVersionId: number | null = null;
+  if (
+    isVersionableContent(existing.content) &&
+    (existing.title !== version.title || existing.content !== version.content)
+  ) {
+    const safety = await insertNoteVersion(
+      db,
+      userId,
+      noteId,
+      existing.title,
+      existing.content,
+      "Before restore",
+      now
+    );
+    safetyVersionId = safety.id;
+  }
+
+  const storedContent = await saveNoteContent(
+    db,
+    storage,
+    userId,
+    noteId,
+    version.content
+  );
+
+  await db
+    .prepare(
+      `UPDATE "Note" SET "title" = ?, "content" = ?, "updatedAt" = ? WHERE "id" = ? AND "userId" = ?`
+    )
+    .bind(version.title, storedContent, now, noteId, userId)
+    .run();
+
+  const updated = await getHydratedNoteById(db, storage, userId, noteId);
+  return json({ note: updated, safetyVersionId }, 200, cors);
+}
+
+export async function handleDeleteNoteVersion(
+  db: D1Database,
+  userId: number,
+  noteId: number,
+  versionId: number,
+  cors: Record<string, string>
+): Promise<Response> {
+  const res = await db
+    .prepare(
+      `DELETE FROM "NoteVersion" WHERE "id" = ? AND "noteId" = ? AND "userId" = ?`
+    )
+    .bind(versionId, noteId, userId)
+    .run();
+  if (!res.meta.changes) {
+    return json({ error: "Version not found" }, 404, cors);
   }
   return json(null, 204, cors);
 }

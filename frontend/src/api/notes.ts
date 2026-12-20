@@ -1,5 +1,22 @@
 import client from './client';
-import type { ChecklistItem, Note, NoteStats, SortOption } from '../types';
+import type {
+  ChecklistItem,
+  Note,
+  NoteStats,
+  NoteVersion,
+  SortOption,
+} from '../types';
+
+export interface NoteVersionsResponse {
+  versions: NoteVersion[];
+  maxVersions: number;
+  versionable: boolean;
+}
+
+export interface RestoreNoteVersionResponse {
+  note: Note;
+  safetyVersionId?: number | null;
+}
 
 export interface GetNotesParams {
   view?: 'all' | 'today' | 'html' | 'favorites' | 'archived' | 'trash';
@@ -96,5 +113,39 @@ export const notesApi = {
   emptyTrash: async (): Promise<{ deletedCount: number }> => {
     const res = await client.delete<{ deletedCount: number }>('/notes/trash');
     return res.data;
+  },
+
+  getNoteVersions: async (noteId: number): Promise<NoteVersionsResponse> => {
+    const res = await client.get<NoteVersionsResponse>(
+      `/notes/${noteId}/versions`
+    );
+    return res.data;
+  },
+
+  createNoteVersion: async (
+    noteId: number,
+    label?: string
+  ): Promise<NoteVersion> => {
+    const res = await client.post<NoteVersion>(`/notes/${noteId}/versions`, {
+      label,
+    });
+    return res.data;
+  },
+
+  restoreNoteVersion: async (
+    noteId: number,
+    versionId: number
+  ): Promise<RestoreNoteVersionResponse> => {
+    const res = await client.post<RestoreNoteVersionResponse>(
+      `/notes/${noteId}/versions/${versionId}/restore`
+    );
+    return res.data;
+  },
+
+  deleteNoteVersion: async (
+    noteId: number,
+    versionId: number
+  ): Promise<void> => {
+    await client.delete(`/notes/${noteId}/versions/${versionId}`);
   },
 };

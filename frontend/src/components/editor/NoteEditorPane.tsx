@@ -70,6 +70,7 @@ import {
   FolderIcon,
   GraduationCapIcon,
   HeadingIcon,
+  HistoryIcon,
   ImageIcon,
   InfoIcon,
   ItalicIcon,
@@ -105,6 +106,7 @@ import {
 const NoteFlashcardsModal = lazy(
   () => import('../workspace/NoteFlashcardsModal')
 );
+const NoteHistoryModal = lazy(() => import('./NoteHistoryModal'));
 
 const PAGE_ICONS = ['📝', '☀️', '🚀', '💡', '📚', '✅', '🎯', '🔥', '🧠', '💼', '🌿', '⚡'];
 
@@ -145,6 +147,7 @@ interface NoteEditorPaneProps {
   folders: Folder[];
   tags: Tag[];
   onUpdateNote: (id: number, data: UpdateNotePayload) => Promise<void>;
+  onNoteSynced?: (updated: Note) => void;
   onDuplicateNote: (id: number) => Promise<void>;
   onTrashNote: (note: Note) => Promise<void>;
   onRestoreNote: (note: Note) => Promise<void>;
@@ -173,6 +176,7 @@ export default function NoteEditorPane({
   folders,
   tags,
   onUpdateNote,
+  onNoteSynced,
   onDuplicateNote,
   onTrashNote,
   onRestoreNote,
@@ -232,6 +236,7 @@ export default function NoteEditorPane({
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [lockModalOpen, setLockModalOpen] = useState(false);
   const [flashcardsModalOpen, setFlashcardsModalOpen] = useState(false);
+  const [historyModalOpen, setHistoryModalOpen] = useState(false);
   const [showRolloverPreview, setShowRolloverPreview] = useState(false);
   const [rolloverDeselectedIds, setRolloverDeselectedIds] = useState<Set<string>>(
     () => new Set()
@@ -347,6 +352,7 @@ export default function NoteEditorPane({
       setShowTypographyPopover(false);
       setShareModalOpen(false);
       setLockModalOpen(false);
+      setHistoryModalOpen(false);
       setSessionLock(null);
       setUnlockInput('');
       setUnlockError(null);
@@ -463,6 +469,43 @@ export default function NoteEditorPane({
   useEffect(() => {
     stopVoice();
   }, [note?.id, stopVoice]);
+
+  const handleVersionRestored = useCallback(
+    async (restoredNote: Note) => {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      pendingPayloadRef.current = null;
+
+      let displayContent = restoredNote.content;
+      const activeLock = sessionLockRef.current;
+      if (
+        isEncryptedContent(restoredNote.content) &&
+        activeLock &&
+        activeLock.noteId === restoredNote.id
+      ) {
+        try {
+          displayContent = await decryptNoteContent(
+            restoredNote.content,
+            activeLock.passphrase
+          );
+        } catch {
+          sessionLockRef.current = null;
+          setSessionLock(null);
+          displayContent = restoredNote.content;
+        }
+      }
+
+      contentRef.current = displayContent;
+      setTitle(restoredNote.title);
+      setContent(displayContent);
+      setSaveState('saved');
+      setVisualSyncTick((t) => t + 1);
+      onNoteSynced?.(restoredNote);
+    },
+    [onNoteSynced]
+  );
 
   const isNoteSynced = note !== null && syncedNoteId === note.id;
   const activeTitle = isNoteSynced ? title : (note?.title ?? '');
@@ -1340,6 +1383,17 @@ export default function NoteEditorPane({
                   className="p-1.5 rounded-md text-zinc-500 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
                 >
                   <GraduationCapIcon size={15} />
+                </button>
+              )}
+
+              {!isHtmlDoc && !isLockedView && (
+                <button
+                  type="button"
+                  onClick={() => setHistoryModalOpen(true)}
+                  title="Version History (Time Machine)"
+                  className="p-1.5 rounded-md text-zinc-500 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                >
+                  <HistoryIcon size={15} />
                 </button>
               )}
 
@@ -2369,7 +2423,19 @@ export default function NoteEditorPane({
           {stats.readingMinutes > 0 && <span>{stats.readingMinutes} min read</span>}
         </div>
         <div>
-          Updated {new Date(note.updatedAt).toLocaleString()}
+          {!isHtmlDoc && !isLockedView && !isReadOnly ? (
+            <button
+              type="button"
+              onClick={() => setHistoryModalOpen(true)}
+              title="Open Version History (Time Machine)"
+              className="inline-flex items-center gap-1 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
+            >
+              <HistoryIcon size={11} />
+              <span>Updated {new Date(note.updatedAt).toLocaleString()}</span>
+            </button>
+          ) : (
+            <span>Updated {new Date(note.updatedAt).toLocaleString()}</span>
+          )}
         </div>
       </footer>
 
@@ -2409,6 +2475,25 @@ export default function NoteEditorPane({
               setFlashcardsModalOpen(false);
               setView('study');
             }}
+          />
+        </Suspense>
+      )}
+      {historyModalOpen && !isHtmlDoc && !isLockedView && (
+        <Suspense fallback={null}>
+          <NoteHistoryModal
+            noteId={note.id}
+            currentTitle={activeTitle || note.title}
+            currentContent={activeContent}
+            currentUpdatedAt={note.updatedAt}
+            isEncryptedNote={isEncryptedNote}
+            sessionPassphrase={
+              sessionLock && sessionLock.noteId === note.id
+                ? sessionLock.passphrase
+                : null
+            }
+            onFlushBeforeSnapshot={() => flushPendingSave()}
+            onRestored={(restored) => void handleVersionRestored(restored)}
+            onClose={() => setHistoryModalOpen(false)}
           />
         </Suspense>
       )}
