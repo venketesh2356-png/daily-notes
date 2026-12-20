@@ -14,13 +14,13 @@ import {
 } from '../../types/workspace';
 import {
   diffDaysFromToday,
-  extractFlashcardsFromNotes,
   makeStudyId,
   previewNextIntervals,
   scheduleFlashcard,
   updateStudyStreak,
 } from '../../utils/studyEngine';
 import { ToolGuideButton } from '../ui/ToolGuide';
+import SmartFlashcardsModal from './SmartFlashcardsModal';
 import {
   BookmarkIcon,
   BookOpenIcon,
@@ -85,6 +85,7 @@ export default function StudyHubView({ notes, onSaveToNote }: StudyHubViewProps)
   const [newDeck, setNewDeck] = useState('General');
   const [newFront, setNewFront] = useState('');
   const [newBack, setNewBack] = useState('');
+  const [extractModalOpen, setExtractModalOpen] = useState(false);
 
   // Interactive Study Session state
   const [sessionActive, setSessionActive] = useState(false);
@@ -291,16 +292,7 @@ export default function StudyHubView({ notes, onSaveToNote }: StudyHubViewProps)
   };
 
   const handleExtractFromNotes = () => {
-    const found = extractFlashcardsFromNotes(notes, cards, todayKey);
-    if (found.length === 0) {
-      toast('No new cards found. Use "Q: ... / A: ..." or "Term :: Definition" in notes.');
-      return;
-    }
-    setFlashState((prev) => ({
-      ...prev,
-      cards: [...found, ...prev.cards],
-    }));
-    toast.success(`Extracted ${found.length} new flashcard${found.length === 1 ? '' : 's'} from notes`);
+    setExtractModalOpen(true);
   };
 
   const handleExportDeckToNote = async () => {
@@ -1321,6 +1313,22 @@ export default function StudyHubView({ notes, onSaveToNote }: StudyHubViewProps)
           </div>
         )}
       </div>
+
+      <SmartFlashcardsModal
+        open={extractModalOpen}
+        notes={notes}
+        existingCards={cards}
+        onClose={() => setExtractModalOpen(false)}
+        onAddCards={(newCards) => {
+          setFlashState((prev) => ({
+            ...prev,
+            cards: [...newCards, ...prev.cards],
+          }));
+          toast.success(
+            `Added ${newCards.length} flashcard${newCards.length === 1 ? '' : 's'} to study`
+          );
+        }}
+      />
     </div>
   );
 }

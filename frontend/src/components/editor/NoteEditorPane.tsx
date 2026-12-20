@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { useUIStore } from '../../store/uiStore';
 import { useVoiceDictation } from '../../hooks/useVoiceDictation';
@@ -60,6 +60,7 @@ import {
   DownloadIcon,
   EyeIcon,
   FolderIcon,
+  GraduationCapIcon,
   HeadingIcon,
   ImageIcon,
   InfoIcon,
@@ -92,6 +93,10 @@ import {
   UploadIcon,
   XIcon,
 } from '../ui/Icons';
+
+const NoteFlashcardsModal = lazy(
+  () => import('../workspace/NoteFlashcardsModal')
+);
 
 const PAGE_ICONS = ['📝', '☀️', '🚀', '💡', '📚', '✅', '🎯', '🔥', '🧠', '💼', '🌿', '⚡'];
 
@@ -216,6 +221,7 @@ export default function NoteEditorPane({
   const [showTypographyPopover, setShowTypographyPopover] = useState(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [lockModalOpen, setLockModalOpen] = useState(false);
+  const [flashcardsModalOpen, setFlashcardsModalOpen] = useState(false);
   const [sessionLock, setSessionLock] = useState<{
     noteId: number;
     passphrase: string;
@@ -1290,6 +1296,17 @@ export default function NoteEditorPane({
                 <ShareIcon size={15} />
               </button>
 
+              {!isHtmlDoc && !isLockedView && (
+                <button
+                  type="button"
+                  onClick={() => setFlashcardsModalOpen(true)}
+                  title="Turn this note into SM-2 Flashcards"
+                  className="p-1.5 rounded-md text-zinc-500 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                >
+                  <GraduationCapIcon size={15} />
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() =>
@@ -2192,6 +2209,24 @@ export default function NoteEditorPane({
           onChangePassphrase={handleChangeLockPassphrase}
           onRemoveEncryption={handleRemoveEncryption}
         />
+      )}
+
+      {flashcardsModalOpen && !isHtmlDoc && !isLockedView && (
+        <Suspense fallback={null}>
+          <NoteFlashcardsModal
+            open={flashcardsModalOpen}
+            note={{
+              ...note,
+              title: activeTitle || note.title,
+              content: activeContent,
+            }}
+            onClose={() => setFlashcardsModalOpen(false)}
+            onOpenStudyHub={() => {
+              setFlashcardsModalOpen(false);
+              setView('study');
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );

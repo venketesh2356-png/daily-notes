@@ -132,6 +132,57 @@ export function updateStudyStreak(
   };
 }
 
+export type FlashcardSourcePattern =
+  | 'qa'
+  | 'colon'
+  | 'toggle'
+  | 'bold-bullet'
+  | 'heading';
+
+export interface FlashcardCandidate {
+  id: string;
+  front: string;
+  back: string;
+  deck: string;
+  sourceNoteId: number;
+  sourceNoteTitle: string;
+  pattern: FlashcardSourcePattern;
+  alreadyExists: boolean;
+}
+
+export interface SmartExtractOptions {
+  includeQa?: boolean;
+  includeToggles?: boolean;
+  includeBoldBullets?: boolean;
+  includeHeadings?: boolean;
+}
+
+const IGNORED_HEADINGS = new Set([
+  'notes',
+  'note',
+  'summary',
+  'overview',
+  'links',
+  'references',
+  'checklist',
+  'tasks',
+  'todo',
+  'to-do',
+  'table of contents',
+  'highlights',
+  'key takeaways',
+  'agenda',
+  'action items',
+]);
+
+const PATTERN_PRIORITY: Record<FlashcardSourcePattern, number> = {
+  qa: 5,
+  colon: 4,
+  toggle: 3,
+  'bold-bullet': 2,
+  heading: 1,
+};
+
 function cleanLinePrefix(line: string): string {
   return line
     .trim()
@@ -140,41 +191,82 @@ function cleanLinePrefix(line: string): string {
     .trim();
 }
 
-export function extractFlashcardsFromNotes(
+function stripInlineMarkdown(text: string): string {
+  return text
+    .replace(/\[\[([^\]\n]+)\]\]/g, '$1')
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\*\*([^*\n]+)\*\*/g, '$1')
+    .replace(/__([^_\n]+)__/g, '$1')
+    .replace(/~~([^~\n]+)~~/g, '$1')
+    .replace(/`([^`\n]+)`/g, '$1')
+    .replace(/\*([^*\n]+)\*/g, '$1')
+    .replace(/_([^_\n]+)_/g, '$1')
+    .replace(/^\s*[-*+]\s+\[[ xX]\]\s+/, '')
+    .replace(/^\s*[-*+]\s+/, '')
+    .replace(/^\s*>\s?/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function truncateText(text: string, maxLen: number): string {
+  if (text.length <= maxLen) return text;
+  const sliced = text.slice(0, maxLen).trimEnd();
+  const lastSpace = sliced.lastIndexOf(' ');
+  return `${lastSpace > maxLen * 0.6 ? sliced.slice(0, lastSpace) : sliced}…`;
+}
+
+export function extractSmartFlashcardCandidates(
   notes: Note[],
   existingCards: FlashcardItem[],
-  todayKey: string
-): FlashcardItem[] {
-  const seenFronts = new Set(
+  opts?: SmartExtractOptions
+): FlashcardCandidate[] {
+  const includeQa = opts?.includeQa ?? true;
+  const includeToggles = opts?.includeToggles ?? true;
+  const includeBoldBullets = opts?.includeBoldBullets ?? true;
+  const includeHeadings = opts?.includeHeadings ?? true;
+
+  const existingFronts = new Set(
     existingCards.map((c) => c.front.trim().toLowerCase()).filter(Boolean)
   );
-  const extracted: FlashcardItem[] = [];
-  const nowIso = new Date().toISOString();
+  const byNormFront = new Map<string, FlashcardCandidate>();
 
-  const pushCard = (frontRaw: string, backRaw: string, note: Note) => {
-    const front = frontRaw.trim();
-    const back = backRaw.trim();
-    if (front.length < 2 || back.length < 2) return;
+  const registerCandidate = (
+    frontRaw: string,
+    backRaw: string,
+    note: Note,
+    pattern: FlashcardSourcePattern,
+    maxBack = 450
+  ) => {
+    const front = stripInlineMarkdown(frontRaw).replace(/[:\s]+$/, '').trim();
+    const back = truncateText(stripInlineMarkdown(backRaw), maxBack);
+    if (front.length < 2 || front.length > 160 || back.length < 2) return;
+    if (/^https?:\/\//i.test(front)) return;
+
     const norm = front.toLowerCase();
-    if (seenFronts.has(norm)) return;
-    seenFronts.add(norm);
+    const prev = byNormFront.get(norm);
+    if (prev && PATTERN_PRIORITY[prev.pattern] >= PATTERN_PRIORITY[pattern]) {
+      return;
+    }
 
-    extracted.push({
-      id: makeStudyId('fc'),
-      deck: note.folder?.name?.trim() || note.title?.trim() || 'Notes',
+    byNormFront.set(norm, {
+      id: prev?.id ?? makeStudyId('cand'),
       front,
       back,
+      deck: note.folder?.name?.trim() || note.title?.trim() || 'Notes',
       sourceNoteId: note.id,
-      intervalDays: 0,
-      easeFactor: 2.5,
-      repetitions: 0,
-      dueDate: todayKey,
-      createdAt: nowIso,
+      sourceNoteTitle: note.title?.trim() || 'Untitled Note',
+      pattern,
+      alreadyExists: existingFronts.has(norm),
     });
   };
 
   for (const note of notes) {
-    if (!note.content || isHtmlDocument(note.content) || isEncryptedContent(note.content)) {
+    if (
+      !note.content ||
+      isHtmlDocument(note.content) ||
+      isEncryptedContent(note.content)
+    ) {
       continue;
     }
 
@@ -191,39 +283,181 @@ export function extractFlashcardsFromNotes(
         pendingQuestion = null;
         continue;
       }
-      if (inFence || !trimmed) {
+      if (inFence) continue;
+
+      // Collapsible toggle block: :::toggle Title ... :::
+      const toggleMatch = /^:::toggle(?:\s+(.*))?$/.exec(trimmed);
+      if (toggleMatch) {
+        pendingQuestion = null;
+        const toggleTitle = (toggleMatch[1] || '').trim();
+        const bodyLines: string[] = [];
+        let j = i + 1;
+        while (j < lines.length && lines[j].trim() !== ':::') {
+          const inner = lines[j].trim();
+          if (inner && !inner.startsWith('```')) {
+            bodyLines.push(stripInlineMarkdown(inner));
+          }
+          j += 1;
+        }
+        if (j < lines.length && lines[j].trim() === ':::') {
+          i = j;
+        } else {
+          i = j - 1;
+        }
+        if (includeToggles && toggleTitle && bodyLines.length > 0) {
+          const joined = bodyLines.filter(Boolean).join(' — ');
+          if (joined.length >= 4) {
+            registerCandidate(toggleTitle, joined, note, 'toggle', 450);
+          }
+        }
+        continue;
+      }
+
+      if (!trimmed) {
+        pendingQuestion = null;
+        continue;
+      }
+
+      // Headings (H1-H4) followed by 1-4 body lines
+      const headingMatch = /^(#{1,4})\s+(.+)$/.exec(trimmed);
+      if (headingMatch) {
+        pendingQuestion = null;
+        if (includeHeadings) {
+          const rawHeading = headingMatch[2].trim();
+          const cleanHeading = stripInlineMarkdown(rawHeading);
+          const headingLower = cleanHeading.toLowerCase();
+          if (
+            cleanHeading.length >= 3 &&
+            cleanHeading.length <= 120 &&
+            !IGNORED_HEADINGS.has(headingLower) &&
+            !/https?:\/\//i.test(rawHeading)
+          ) {
+            const paraLines: string[] = [];
+            let j = i + 1;
+            let skippedBlank = false;
+            while (j < lines.length && paraLines.length < 4) {
+              const nextTrim = lines[j].trim();
+              if (!nextTrim) {
+                if (paraLines.length > 0) break;
+                if (skippedBlank) break;
+                skippedBlank = true;
+                j += 1;
+                continue;
+              }
+              if (
+                /^#{1,4}\s+/.test(nextTrim) ||
+                nextTrim.startsWith('```') ||
+                nextTrim.startsWith(':::') ||
+                /^[-*+]\s+\[[ xX]\]/.test(nextTrim) ||
+                /^!\[/.test(nextTrim) ||
+                /^\|/.test(nextTrim) ||
+                /^(?:-{3,}|\*{3,}|_{3,})$/.test(nextTrim)
+              ) {
+                break;
+              }
+              const cleanedBody = stripInlineMarkdown(nextTrim);
+              if (cleanedBody && !/^https?:\/\//i.test(cleanedBody)) {
+                paraLines.push(cleanedBody);
+              }
+              j += 1;
+            }
+            const combined = paraLines.join(' ');
+            if (combined.length >= 12) {
+              registerCandidate(cleanHeading, combined, note, 'heading', 360);
+            }
+          }
+        }
         continue;
       }
 
       const cleaned = cleanLinePrefix(trimmed);
 
-      const qMatch = /^(?:\*\*)?Q:\s*(.+?)(?:\*\*)?$/i.exec(cleaned);
-      if (qMatch) {
-        pendingQuestion = qMatch[1].replace(/\*\*$/g, '').trim();
-        continue;
-      }
+      // Explicit Q: / A: pairs
+      if (includeQa) {
+        const qMatch = /^(?:\*\*)?Q:\s*(.+?)(?:\*\*)?$/i.exec(cleaned);
+        if (qMatch) {
+          pendingQuestion = qMatch[1].replace(/\*\*$/g, '').trim();
+          continue;
+        }
 
-      const aMatch = /^(?:\*\*)?A:\s*(.+?)(?:\*\*)?$/i.exec(cleaned);
-      if (aMatch && pendingQuestion) {
-        const answer = aMatch[1].replace(/\*\*$/g, '').trim();
-        pushCard(pendingQuestion, answer, note);
-        pendingQuestion = null;
-        continue;
+        const aMatch = /^(?:\*\*)?A:\s*(.+?)(?:\*\*)?$/i.exec(cleaned);
+        if (aMatch && pendingQuestion) {
+          const answer = aMatch[1].replace(/\*\*$/g, '').trim();
+          registerCandidate(pendingQuestion, answer, note, 'qa', 450);
+          pendingQuestion = null;
+          continue;
+        }
       }
 
       pendingQuestion = null;
 
       // Single-line "Term :: Definition" format (avoid URL false positives)
-      if (cleaned.includes('::') && !/https?:\/\//i.test(cleaned)) {
+      if (includeQa && cleaned.includes('::') && !/https?:\/\//i.test(cleaned)) {
         const sepIdx = cleaned.indexOf('::');
         const left = cleaned.slice(0, sepIdx).replace(/^\*\*|\*\*$/g, '').trim();
         const right = cleaned.slice(sepIdx + 2).replace(/^\*\*|\*\*$/g, '').trim();
         if (left && right && !cleaned.includes(':::')) {
-          pushCard(left, right, note);
+          registerCandidate(left, right, note, 'colon', 450);
+          continue;
+        }
+      }
+
+      // Bold bullet/term definition: "- **Term**: explanation" or "**Term** — explanation"
+      if (includeBoldBullets) {
+        const boldMatch =
+          /^(?:[-*+]|\d+\.)?\s*\*\*([^*\n]{2,120}?)\*\*\s*(?::|—|–|-)\s*(.+)$/.exec(
+            trimmed
+          );
+        if (boldMatch) {
+          const term = boldMatch[1].replace(/[:\s]+$/, '').trim();
+          const def = boldMatch[2].trim();
+          const termLower = term.toLowerCase();
+          if (
+            term.length >= 2 &&
+            termLower !== 'q' &&
+            termLower !== 'a' &&
+            termLower !== 'question' &&
+            termLower !== 'answer' &&
+            def.length >= 6
+          ) {
+            registerCandidate(term, def, note, 'bold-bullet', 450);
+          }
         }
       }
     }
   }
 
-  return extracted;
+  return Array.from(byNormFront.values());
+}
+
+export function candidatesToFlashcards(
+  candidates: FlashcardCandidate[],
+  todayKey: string,
+  deckOverride?: string
+): FlashcardItem[] {
+  const nowIso = new Date().toISOString();
+  const cleanOverride = deckOverride?.trim();
+  return candidates.map((c) => ({
+    id: makeStudyId('fc'),
+    deck: cleanOverride || c.deck || 'General',
+    front: c.front.trim(),
+    back: c.back.trim(),
+    sourceNoteId: c.sourceNoteId,
+    intervalDays: 0,
+    easeFactor: 2.5,
+    repetitions: 0,
+    dueDate: todayKey,
+    createdAt: nowIso,
+  }));
+}
+
+export function extractFlashcardsFromNotes(
+  notes: Note[],
+  existingCards: FlashcardItem[],
+  todayKey: string
+): FlashcardItem[] {
+  const candidates = extractSmartFlashcardCandidates(notes, existingCards).filter(
+    (c) => !c.alreadyExists
+  );
+  return candidatesToFlashcards(candidates, todayKey);
 }
