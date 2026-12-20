@@ -12,6 +12,10 @@ import {
   type ParsedBackup,
 } from '../../utils/workspaceImport';
 import {
+  buildIosShortcutUrl,
+  buildShareBookmarklet,
+} from '../../utils/shareTarget';
+import {
   CheckIcon,
   CompassIcon,
   CopyIcon,
@@ -19,6 +23,7 @@ import {
   KeyIcon,
   LogOutIcon,
   PaletteIcon,
+  ShareIcon,
   ShieldIcon,
   TrashIcon,
   UploadIcon,
@@ -35,6 +40,7 @@ interface SettingsModalProps {
   onWorkspaceImported?: () => Promise<void>;
   onOpenAppearance?: () => void;
   onStartTour?: () => void;
+  onOpenShareCapture?: () => void;
 }
 
 export default function SettingsModal({
@@ -47,6 +53,7 @@ export default function SettingsModal({
   onWorkspaceImported,
   onOpenAppearance,
   onStartTour,
+  onOpenShareCapture,
 }: SettingsModalProps) {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -651,6 +658,65 @@ export default function SettingsModal({
                 <UploadIcon size={13} className="text-indigo-500" />
                 <span>Bulk Import .md / .txt</span>
               </button>
+            </div>
+          </section>
+
+          {/* Mobile Share & Web Clipper */}
+          <section className="pt-5 border-t border-zinc-200/80 dark:border-zinc-800 space-y-3">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+              <ShareIcon size={13} />
+              <span>Mobile Share &amp; Web Clipper</span>
+            </div>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+              Install Daily Notes as a PWA on Android/Chrome/Edge to share links, text, screenshots, PDFs, or HTML files straight from your phone&apos;s Share sheet. On desktop or iOS, use the bookmarklet or Shortcut URL below.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(
+                      buildShareBookmarklet(window.location.origin)
+                    );
+                    toast.success(
+                      'Bookmarklet copied! Create a browser bookmark and paste this as the URL.'
+                    );
+                  } catch {
+                    toast.error('Could not copy bookmarklet');
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-medium text-zinc-800 dark:text-zinc-100"
+              >
+                <CopyIcon size={12} className="text-indigo-500" />
+                <span>Copy Web Clipper Bookmarklet</span>
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(
+                      buildIosShortcutUrl(window.location.origin)
+                    );
+                    toast.success('iOS Shortcut URL copied!');
+                  } catch {
+                    toast.error('Could not copy URL');
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-medium text-zinc-800 dark:text-zinc-100"
+              >
+                <CopyIcon size={12} className="text-emerald-500" />
+                <span>Copy iOS Shortcut URL</span>
+              </button>
+              {onOpenShareCapture && (
+                <button
+                  type="button"
+                  onClick={onOpenShareCapture}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800/80 hover:bg-indigo-100 dark:hover:bg-indigo-950/70 text-xs font-medium text-indigo-700 dark:text-indigo-300"
+                >
+                  <ShareIcon size={12} />
+                  <span>Test Share Inbox</span>
+                </button>
+              )}
             </div>
           </section>
 

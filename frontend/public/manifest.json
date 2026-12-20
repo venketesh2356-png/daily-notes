@@ -12,6 +12,13 @@
   "categories": ["productivity", "utilities", "finance"],
   "shortcuts": [
     {
+      "name": "Today's Journal",
+      "short_name": "Today",
+      "description": "Open today's daily journal in Daily Notes OS",
+      "url": "/?view=today",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
+    },
+    {
       "name": "New Note",
       "short_name": "New Note",
       "description": "Create a new note in Daily Notes OS",
@@ -33,6 +40,33 @@
       "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
     }
   ],
+  "share_target": {
+    "action": "/share-target",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url",
+      "files": [
+        {
+          "name": "media",
+          "accept": [
+            "image/*",
+            "text/plain",
+            "text/markdown",
+            "text/html",
+            "application/pdf",
+            ".md",
+            ".txt",
+            ".html",
+            ".htm",
+            ".pdf"
+          ]
+        }
+      ]
+    }
+  },
   "icons": [
     {
       "src": "/icon-192.png",

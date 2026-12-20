@@ -21,7 +21,13 @@ import {
 import { useOfflineAndPwa } from './hooks/useOfflineAndPwa';
 import { useReminderPoller } from './hooks/useReminderPoller';
 import { useUIStore } from './store/uiStore';
-import type { Folder, Note, Tag, User } from './types';
+import type { Folder, NavView, Note, Tag, User } from './types';
+import {
+  createSampleSharePayload,
+  loadPendingShare,
+  stashUrlShareFromLocation,
+  type PendingSharePayload,
+} from './utils/shareTarget';
 import {
   buildDailyJournalTemplate,
   hasAutoCreatedToday,
@@ -60,6 +66,7 @@ const KnowledgeGraphView = lazy(() => import('./components/workspace/KnowledgeGr
 const NoteEditorPane = lazy(() => import('./components/editor/NoteEditorPane'));
 const NoteListPane = lazy(() => import('./components/workspace/NoteListPane'));
 const SettingsModal = lazy(() => import('./components/workspace/SettingsModal'));
+const ShareCaptureModal = lazy(() => import('./components/workspace/ShareCaptureModal'));
 const SplitReferencePane = lazy(() => import('./components/editor/SplitReferencePane'));
 const StudyHubView = lazy(() => import('./components/workspace/StudyHubView'));
 const TaskBoardView = lazy(() => import('./components/workspace/TaskBoardView'));
@@ -82,6 +89,9 @@ export default function App() {
   const [templateGalleryOpen, setTemplateGalleryOpen] = useState(false);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
+  const [pendingShare, setPendingShare] = useState<PendingSharePayload | null>(
+    null
+  );
   const [splitOpen, setSplitOpen] = useState(false);
   const [splitNoteId, setSplitNoteId] = useState<number | null>(null);
   const [syncingOffline, setSyncingOffline] = useState(false);
@@ -190,6 +200,58 @@ export default function App() {
   }, [commandPaletteOpen, setCommandPaletteOpen, setView, setZenMode, toggleSidebar, toggleZenMode]);
 
   const isAuthenticated = Boolean(authToken && user);
+
+  // Capture ?share=1 Web Clipper / iOS Shortcut links and ?view= PWA shortcuts on mount
+  useEffect(() => {
+    stashUrlShareFromLocation();
+    const params = new URLSearchParams(window.location.search);
+    const requestedView = params.get('view');
+    const validViews = new Set<NavView>([
+      'hub',
+      'today',
+      'all',
+      'html',
+      'files',
+      'finance',
+      'board',
+      'study',
+      'insights',
+      'search',
+      'calendar',
+      'vault',
+      'toolkit',
+      'canvas',
+      'graph',
+    ]);
+    if (requestedView && validViews.has(requestedView as NavView)) {
+      setView(requestedView as NavView);
+      params.delete('view');
+      const nextSearch = params.toString();
+      window.history.replaceState(
+        {},
+        '',
+        `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`
+      );
+    }
+  }, [setView]);
+
+  // Load any pending shared payload (from sessionStorage or IndexedDB) once signed in
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let cancelled = false;
+    loadPendingShare()
+      .then((payload) => {
+        if (!cancelled && payload) {
+          setPendingShare(payload);
+        }
+      })
+      .catch(() => {
+        // ignore share load errors
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated]);
 
   // Auto-launch the guided feature tour once for each first-time user
   useEffect(() => {
@@ -799,6 +861,59 @@ export default function App() {
     }
   };
 
+  const todayRegularNotes = useMemo(() => {
+    const todayKey = toLocalDateKey(new Date());
+    return recentRegularNotes.filter(
+      (n) => toLocalDateKey(new Date(n.noteDate)) === todayKey
+    );
+  }, [recentRegularNotes]);
+
+  const handleCreateNoteFromShare = async (data: {
+    title: string;
+    content: string;
+    folderId: number | null;
+    icon?: string;
+    isHtml?: boolean;
+  }) => {
+    const created = await notesApi.createNote({
+      title: data.title.slice(0, 200) || 'Shared Clip',
+      content: data.content,
+      folderId: data.folderId,
+      icon: data.icon ?? (data.isHtml ? '🌐' : '📲'),
+      noteDate: new Date().toISOString(),
+    });
+    await invalidateWorkspace();
+    setView(data.isHtml ? 'html' : 'all');
+    setSelectedNoteId(created.id);
+    toast.success(
+      data.isHtml ? 'Saved to HTML Library!' : 'Saved shared note!'
+    );
+  };
+
+  const handleAppendToTodayJournal = async (markdownChunk: string) => {
+    const existing = todayRegularNotes[0];
+    if (existing) {
+      const nextContent = `${existing.content ? `${existing.content}\n\n` : ''}${markdownChunk}`;
+      await handleUpdateNote(existing.id, { content: nextContent });
+      setView('today');
+      setSelectedNoteId(existing.id);
+      toast.success("Appended to Today's Journal!");
+      return;
+    }
+
+    const tpl = buildDailyJournalTemplate();
+    const created = await notesApi.createNote({
+      title: tpl.title,
+      content: `${tpl.content}\n\n${markdownChunk}`,
+      icon: tpl.icon,
+      noteDate: new Date().toISOString(),
+    });
+    await invalidateWorkspace();
+    setView('today');
+    setSelectedNoteId(created.id);
+    toast.success("Created Today's Journal with shared clip!");
+  };
+
   const handleOpenOrCreateWikiLink = async (rawTitle: string) => {
     const targetTitle = rawTitle.trim();
     if (!targetTitle) return;
@@ -1197,6 +1312,22 @@ export default function App() {
             }}
             onOpenAppearance={() => setAppearanceOpen(true)}
             onStartTour={handleStartTour}
+            onOpenShareCapture={() => {
+              setSettingsOpen(false);
+              setPendingShare(createSampleSharePayload());
+            }}
+          />
+        )}
+
+        {pendingShare && (
+          <ShareCaptureModal
+            payload={pendingShare}
+            folders={folders}
+            todayNotes={todayRegularNotes}
+            onCreateNoteFromShare={handleCreateNoteFromShare}
+            onAppendToTodayJournal={handleAppendToTodayJournal}
+            onNavigateView={(nextView) => setView(nextView)}
+            onClose={() => setPendingShare(null)}
           />
         )}
 

@@ -219,6 +219,7 @@ export const TOOL_GUIDES: ToolGuideEntry[] = [
       { name: 'Download JSON Backup', desc: 'Exports all notes, folders, tags, checklists, reminders, and OS tools.' },
       { name: 'Restore JSON Backup', desc: 'Non-destructive merge restore with preview counts before importing.' },
       { name: 'Bulk .md / .txt Import', desc: 'Upload multiple text/Markdown files into any chosen notebook.' },
+      { name: 'Mobile Share Target & Web Clipper', desc: 'Share links, quotes, images, PDFs, or HTML files directly from your phone or browser bookmarklet into Notes, Today’s Journal, Read-Later, Kanban, or Cloud Files.' },
     ],
     proTip: 'JSON Restore merges safely — it adds missing notes instead of wiping what you already have.',
   },
