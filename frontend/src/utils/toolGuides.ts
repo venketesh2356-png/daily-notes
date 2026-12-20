@@ -155,7 +155,7 @@ export const TOOL_GUIDES: ToolGuideEntry[] = [
       outcome: 'Creates an interactive checkbox, clickable backlink inside Knowledge Graph, and collapsible section.',
     },
     subTools: [
-      { name: 'Visual Mode', desc: 'Block-by-block editor with hover arrows, + insert menu, and zero raw symbols.' },
+      { name: 'Visual Mode', desc: 'Block-by-block editor with drag-and-drop reordering, visual editable tables, + insert menu, and zero raw symbols.' },
       { name: 'Markdown Mode', desc: 'Raw split Markdown text + live preview with formatting toolbar.' },
       { name: 'Preview Mode', desc: 'Clean distraction-free reading layout with clickable checkboxes and wiki-links.' },
       { name: 'Image Block', desc: 'Upload photos directly to Cloudflare R2 or paste any https:// URL and press Enter.' },

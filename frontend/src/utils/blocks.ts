@@ -11,6 +11,7 @@ export type BlockType =
   | 'quote'
   | 'code'
   | 'image'
+  | 'table'
   | 'divider';
 
 export type CalloutVariant = 'info' | 'tip' | 'warning';
@@ -25,6 +26,39 @@ export interface EditorBlock {
   variant?: CalloutVariant;
   language?: string;
   url?: string;
+  tableHeaders?: string[];
+  tableRows?: string[][];
+}
+
+function parseMarkdownTableRow(line: string): string[] {
+  const trimmed = line.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '');
+  const cells: string[] = [];
+  let current = '';
+  for (let idx = 0; idx < trimmed.length; idx++) {
+    const ch = trimmed[idx];
+    if (ch === '\\' && trimmed[idx + 1] === '|') {
+      current += '|';
+      idx++;
+    } else if (ch === '|') {
+      cells.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  cells.push(current.trim());
+  return cells;
+}
+
+function isMarkdownTableSeparator(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed.includes('|')) return false;
+  const cells = parseMarkdownTableRow(trimmed);
+  return cells.length > 0 && cells.every((c) => /^:?-{2,}:?$/.test(c));
+}
+
+function escapeTableCell(val: string): string {
+  return (val || '').replace(/\r?\n/g, ' ').replace(/(?<!\\)\|/g, '\\|');
 }
 
 let blockCounter = 0;
@@ -62,6 +96,12 @@ export function createBlock(
   } else if (type === 'image') {
     base.url = '';
     base.text = '';
+  } else if (type === 'table') {
+    base.tableHeaders = ['Column 1', 'Column 2', 'Column 3'];
+    base.tableRows = [
+      ['', '', ''],
+      ['', '', ''],
+    ];
   }
 
   return { ...base, ...overrides };
@@ -170,6 +210,31 @@ export function markdownToBlocks(markdown: string): EditorBlock[] {
       continue;
     }
 
+    // GFM Table
+    if (
+      line.includes('|') &&
+      i + 1 < lines.length &&
+      isMarkdownTableSeparator(lines[i + 1])
+    ) {
+      const headers = parseMarkdownTableRow(line);
+      const colCount = Math.max(1, headers.length);
+      const rows: string[][] = [];
+      i += 2;
+      while (i < lines.length && lines[i].includes('|') && lines[i].trim() !== '') {
+        const parsed = parseMarkdownTableRow(lines[i]);
+        const normalized = Array.from({ length: colCount }, (_, idx) => parsed[idx] ?? '');
+        rows.push(normalized);
+        i++;
+      }
+      blocks.push(
+        createBlock('table', {
+          tableHeaders: headers,
+          tableRows: rows.length > 0 ? rows : [Array(colCount).fill('')],
+        })
+      );
+      continue;
+    }
+
     // Callout or Quote (> ...)
     if (line.trimStart().startsWith('>')) {
       const quoteLines: string[] = [];
@@ -246,7 +311,8 @@ export function markdownToBlocks(markdown: string): EditorBlock[] {
       !/^!\[([^\]]*)\]\(([^)]+)\)\s*$/.test(lines[i].trim()) &&
       !lines[i].trimStart().startsWith('>') &&
       !/^\s*[-*+]\s+/.test(lines[i]) &&
-      !/^\s*\d+\.\s+/.test(lines[i])
+      !/^\s*\d+\.\s+/.test(lines[i]) &&
+      !(lines[i].includes('|') && i + 1 < lines.length && isMarkdownTableSeparator(lines[i + 1]))
     ) {
       paraLines.push(lines[i]);
       i++;
@@ -335,6 +401,27 @@ export function blocksToMarkdown(blocks: EditorBlock[]): string {
           out.push(`![${b.text || 'image'}](${b.url.trim()})`, '');
         }
         break;
+      case 'table': {
+        const headers =
+          b.tableHeaders && b.tableHeaders.length > 0
+            ? b.tableHeaders
+            : ['Column 1', 'Column 2'];
+        const colCount = headers.length;
+        const rows =
+          b.tableRows && b.tableRows.length > 0
+            ? b.tableRows
+            : [Array(colCount).fill('')];
+        out.push(`| ${headers.map((h) => escapeTableCell(h)).join(' | ')} |`);
+        out.push(`| ${headers.map(() => '---').join(' | ')} |`);
+        for (const r of rows) {
+          const normalized = Array.from({ length: colCount }, (_, idx) =>
+            escapeTableCell(r[idx] ?? '')
+          );
+          out.push(`| ${normalized.join(' | ')} |`);
+        }
+        out.push('');
+        break;
+      }
       case 'divider':
         out.push('---', '');
         break;

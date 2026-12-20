@@ -19,6 +19,7 @@ import {
   ChevronRightIcon,
   CodeIcon,
   CopyIcon,
+  GripVerticalIcon,
   HeadingIcon,
   ImageIcon,
   InfoIcon,
@@ -28,9 +29,11 @@ import {
   MinusIcon,
   PlusIcon,
   QuoteIcon,
+  TableIcon,
   TrashIcon,
   TypeIcon,
   UploadIcon,
+  XIcon,
 } from '../ui/Icons';
 
 interface VisualBlockOption {
@@ -145,6 +148,13 @@ const VISUAL_BLOCK_OPTIONS: VisualBlockOption[] = [
     icon: <ImageIcon size={14} />,
   },
   {
+    id: 'table',
+    type: 'table',
+    label: 'Table',
+    description: 'Editable visual spreadsheet grid',
+    icon: <TableIcon size={14} />,
+  },
+  {
     id: 'divider',
     type: 'divider',
     label: 'Divider',
@@ -157,6 +167,182 @@ function syncTextareaHeight(el: HTMLTextAreaElement | null) {
   if (!el) return;
   el.style.height = 'auto';
   el.style.height = `${el.scrollHeight}px`;
+}
+
+function normalizeTableData(block: EditorBlock) {
+  const headers =
+    block.tableHeaders && block.tableHeaders.length > 0
+      ? block.tableHeaders
+      : ['Column 1', 'Column 2', 'Column 3'];
+  const rows =
+    block.tableRows && block.tableRows.length > 0
+      ? block.tableRows
+      : [Array(headers.length).fill('') as string[]];
+  return { headers, rows };
+}
+
+interface VisualTableBlockProps {
+  block: EditorBlock;
+  readOnly: boolean;
+  spellCheck: boolean;
+  onUpdateHeader: (block: EditorBlock, colIdx: number, value: string) => void;
+  onUpdateCell: (
+    block: EditorBlock,
+    rowIdx: number,
+    colIdx: number,
+    value: string
+  ) => void;
+  onAddRow: (block: EditorBlock) => void;
+  onRemoveRow: (block: EditorBlock, rowIdx: number) => void;
+  onAddColumn: (block: EditorBlock) => void;
+  onRemoveColumn: (block: EditorBlock, colIdx: number) => void;
+}
+
+function VisualTableBlock({
+  block,
+  readOnly,
+  spellCheck,
+  onUpdateHeader,
+  onUpdateCell,
+  onAddRow,
+  onRemoveRow,
+  onAddColumn,
+  onRemoveColumn,
+}: VisualTableBlockProps) {
+  const { headers, rows } = normalizeTableData(block);
+  return (
+    <div className="my-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#13151d] overflow-hidden shadow-xs">
+      <div className="px-3 py-1.5 bg-zinc-50 dark:bg-[#171a24] border-b border-zinc-200/80 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        <span className="inline-flex items-center gap-1.5 font-medium text-zinc-500 dark:text-zinc-400">
+          <TableIcon size={12} className="text-indigo-500" />
+          <span>
+            Table · {rows.length} {rows.length === 1 ? 'row' : 'rows'} ×{' '}
+            {headers.length} {headers.length === 1 ? 'col' : 'cols'}
+          </span>
+        </span>
+        {!readOnly && (
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => onAddRow(block)}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#0f1117] hover:border-indigo-400 text-zinc-700 dark:text-zinc-200 font-medium"
+            >
+              <PlusIcon size={10} />
+              Row
+            </button>
+            <button
+              type="button"
+              onClick={() => onAddColumn(block)}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#0f1117] hover:border-indigo-400 text-zinc-700 dark:text-zinc-200 font-medium"
+            >
+              <PlusIcon size={10} />
+              Column
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse text-xs">
+          <thead>
+            <tr className="bg-zinc-50/70 dark:bg-[#151822]">
+              {headers.map((h, cIdx) => (
+                <th
+                  key={cIdx}
+                  className="relative group/col border-b border-r last:border-r-0 border-zinc-200 dark:border-zinc-800 p-0 min-w-[120px]"
+                >
+                  <input
+                    type="text"
+                    value={h}
+                    disabled={readOnly}
+                    spellCheck={spellCheck}
+                    placeholder={`Column ${cIdx + 1}`}
+                    onChange={(e) => onUpdateHeader(block, cIdx, e.target.value)}
+                    className="w-full bg-transparent px-3 py-2 pr-7 font-semibold text-left text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:bg-indigo-50/50 dark:focus:bg-indigo-950/30"
+                  />
+                  {!readOnly && headers.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => onRemoveColumn(block, cIdx)}
+                      title="Remove column"
+                      className="opacity-0 group-hover/col:opacity-100 focus:opacity-100 absolute right-1 top-1/2 -translate-y-1/2 p-0.5 rounded text-zinc-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-opacity"
+                    >
+                      <XIcon size={11} />
+                    </button>
+                  )}
+                </th>
+              ))}
+              {!readOnly && (
+                <th className="w-7 border-b border-zinc-200 dark:border-zinc-800 p-0" />
+              )}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, rIdx) => (
+              <tr
+                key={rIdx}
+                className="group/row border-b last:border-b-0 border-zinc-200/80 dark:border-zinc-800/80"
+              >
+                {headers.map((_, cIdx) => (
+                  <td
+                    key={cIdx}
+                    className="border-r last:border-r-0 border-zinc-200/80 dark:border-zinc-800/80 p-0"
+                  >
+                    <input
+                      type="text"
+                      value={row[cIdx] ?? ''}
+                      disabled={readOnly}
+                      spellCheck={spellCheck}
+                      placeholder="…"
+                      onChange={(e) =>
+                        onUpdateCell(block, rIdx, cIdx, e.target.value)
+                      }
+                      onKeyDown={(e) => {
+                        if (
+                          e.key === 'Enter' &&
+                          !e.shiftKey &&
+                          rIdx === rows.length - 1
+                        ) {
+                          e.preventDefault();
+                          onAddRow(block);
+                        }
+                      }}
+                      className="w-full bg-transparent px-3 py-2 text-zinc-800 dark:text-zinc-200 placeholder:text-zinc-300 dark:placeholder:text-zinc-600 focus:outline-none focus:bg-indigo-50/40 dark:focus:bg-indigo-950/25"
+                    />
+                  </td>
+                ))}
+                {!readOnly && (
+                  <td className="w-7 text-center p-0">
+                    {rows.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => onRemoveRow(block, rIdx)}
+                        title="Remove row"
+                        className="opacity-0 group-hover/row:opacity-100 focus:opacity-100 p-1 rounded text-zinc-400 hover:text-rose-500 transition-opacity"
+                      >
+                        <XIcon size={11} />
+                      </button>
+                    )}
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {!readOnly && (
+        <button
+          type="button"
+          onClick={() => onAddRow(block)}
+          className="w-full py-1.5 border-t border-zinc-200/70 dark:border-zinc-800/70 bg-zinc-50/50 dark:bg-[#151822]/60 hover:bg-indigo-50/60 dark:hover:bg-indigo-950/30 text-[11px] font-medium text-zinc-500 dark:text-zinc-400 hover:text-indigo-600 dark:hover:text-indigo-300 transition-colors flex items-center justify-center gap-1"
+        >
+          <PlusIcon size={11} />
+          Add row
+        </button>
+      )}
+    </div>
+  );
 }
 
 interface VisualBlockEditorProps {
@@ -195,6 +381,11 @@ export default function VisualBlockEditor({
   const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
   const [uploadingBlockId, setUploadingBlockId] = useState<string | null>(null);
   const [imageDraftUrls, setImageDraftUrls] = useState<Record<string, string>>({});
+  const [draggedBlockId, setDraggedBlockId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{
+    id: string;
+    position: 'before' | 'after';
+  } | null>(null);
 
   const inputRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const blocksRef = useRef<EditorBlock[]>(blocks);
@@ -249,7 +440,7 @@ export default function VisualBlockEditor({
     }
     setInsertMenuBlockId(null);
     setSlashState(null);
-    if (type !== 'divider' && type !== 'image') {
+    if (type !== 'divider' && type !== 'image' && type !== 'table') {
       focusBlock(created.id);
     }
     return created;
@@ -271,7 +462,7 @@ export default function VisualBlockEditor({
     });
     commitBlocks(next);
     setSlashState(null);
-    if (opt.type !== 'divider' && opt.type !== 'image') {
+    if (opt.type !== 'divider' && opt.type !== 'image' && opt.type !== 'table') {
       focusBlock(id);
     }
   };
@@ -287,7 +478,12 @@ export default function VisualBlockEditor({
     }
     const prevBlock = blocks[idx - 1] || blocks[idx + 1];
     commitBlocks(blocks.filter((b) => b.id !== id));
-    if (prevBlock && prevBlock.type !== 'divider' && prevBlock.type !== 'image') {
+    if (
+      prevBlock &&
+      prevBlock.type !== 'divider' &&
+      prevBlock.type !== 'image' &&
+      prevBlock.type !== 'table'
+    ) {
       focusBlock(prevBlock.id);
     }
   };
@@ -300,6 +496,81 @@ export default function VisualBlockEditor({
     const [moved] = next.splice(idx, 1);
     next.splice(target, 0, moved);
     commitBlocks(next);
+  };
+
+  const reorderBlock = (
+    sourceId: string,
+    targetId: string,
+    position: 'before' | 'after'
+  ) => {
+    if (sourceId === targetId) return;
+    commitBlocksFrom((prev) => {
+      const fromIdx = prev.findIndex((b) => b.id === sourceId);
+      const targetIdxRaw = prev.findIndex((b) => b.id === targetId);
+      if (fromIdx === -1 || targetIdxRaw === -1) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(fromIdx, 1);
+      const targetIdx = next.findIndex((b) => b.id === targetId);
+      if (targetIdx === -1) return prev;
+      const insertAt = position === 'before' ? targetIdx : targetIdx + 1;
+      next.splice(insertAt, 0, moved);
+      return next;
+    });
+  };
+
+  const updateTableHeader = (block: EditorBlock, colIdx: number, value: string) => {
+    const { headers, rows } = normalizeTableData(block);
+    const nextHeaders = headers.map((h, i) => (i === colIdx ? value : h));
+    updateBlock(block.id, { tableHeaders: nextHeaders, tableRows: rows });
+  };
+
+  const updateTableCell = (
+    block: EditorBlock,
+    rowIdx: number,
+    colIdx: number,
+    value: string
+  ) => {
+    const { headers, rows } = normalizeTableData(block);
+    const nextRows = rows.map((r, rI) =>
+      rI === rowIdx
+        ? Array.from({ length: headers.length }, (_, cI) =>
+            cI === colIdx ? value : (r[cI] ?? '')
+          )
+        : r
+    );
+    updateBlock(block.id, { tableHeaders: headers, tableRows: nextRows });
+  };
+
+  const addTableRow = (block: EditorBlock) => {
+    const { headers, rows } = normalizeTableData(block);
+    updateBlock(block.id, {
+      tableHeaders: headers,
+      tableRows: [...rows, Array(headers.length).fill('') as string[]],
+    });
+  };
+
+  const removeTableRow = (block: EditorBlock, rowIdx: number) => {
+    const { headers, rows } = normalizeTableData(block);
+    if (rows.length <= 1) return;
+    updateBlock(block.id, {
+      tableHeaders: headers,
+      tableRows: rows.filter((_, i) => i !== rowIdx),
+    });
+  };
+
+  const addTableColumn = (block: EditorBlock) => {
+    const { headers, rows } = normalizeTableData(block);
+    const nextHeaders = [...headers, `Column ${headers.length + 1}`];
+    const nextRows = rows.map((r) => [...r, '']);
+    updateBlock(block.id, { tableHeaders: nextHeaders, tableRows: nextRows });
+  };
+
+  const removeTableColumn = (block: EditorBlock, colIdx: number) => {
+    const { headers, rows } = normalizeTableData(block);
+    if (headers.length <= 1) return;
+    const nextHeaders = headers.filter((_, i) => i !== colIdx);
+    const nextRows = rows.map((r) => r.filter((_, i) => i !== colIdx));
+    updateBlock(block.id, { tableHeaders: nextHeaders, tableRows: nextRows });
   };
 
   const handleMainTextChange = (block: EditorBlock, val: string) => {
@@ -517,14 +788,94 @@ export default function VisualBlockEditor({
             return 'info';
           };
 
+          const isDraggingThis = draggedBlockId === block.id;
+          const isDropBefore =
+            dropTarget?.id === block.id && dropTarget.position === 'before';
+          const isDropAfter =
+            dropTarget?.id === block.id && dropTarget.position === 'after';
+
           return (
             <div
               key={block.id}
-              className="group relative flex items-start gap-1.5 rounded-xl px-1 py-0.5 hover:bg-zinc-50/70 dark:hover:bg-[#141720]/70 transition-colors"
+              data-block-row={block.id}
+              onDragOver={(e) => {
+                if (readOnly || !draggedBlockId || draggedBlockId === block.id) {
+                  return;
+                }
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
+                const rect = e.currentTarget.getBoundingClientRect();
+                const position: 'before' | 'after' =
+                  e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+                if (
+                  dropTarget?.id !== block.id ||
+                  dropTarget.position !== position
+                ) {
+                  setDropTarget({ id: block.id, position });
+                }
+              }}
+              onDragLeave={(e) => {
+                if (
+                  dropTarget?.id === block.id &&
+                  !e.currentTarget.contains(e.relatedTarget as Node | null)
+                ) {
+                  setDropTarget(null);
+                }
+              }}
+              onDrop={(e) => {
+                if (readOnly || !draggedBlockId) return;
+                e.preventDefault();
+                const sourceId =
+                  draggedBlockId || e.dataTransfer.getData('text/plain');
+                if (sourceId && sourceId !== block.id) {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const position: 'before' | 'after' =
+                    dropTarget?.id === block.id
+                      ? dropTarget.position
+                      : e.clientY < rect.top + rect.height / 2
+                        ? 'before'
+                        : 'after';
+                  reorderBlock(sourceId, block.id, position);
+                }
+                setDraggedBlockId(null);
+                setDropTarget(null);
+              }}
+              className={`group relative flex items-start gap-1.5 rounded-xl px-1 py-0.5 hover:bg-zinc-50/70 dark:hover:bg-[#141720]/70 transition-all ${
+                isDraggingThis ? 'opacity-40 scale-[0.99]' : ''
+              }`}
             >
+              {isDropBefore && (
+                <div className="pointer-events-none absolute left-2 right-2 -top-1 h-0.5 rounded-full bg-indigo-500 shadow-xs z-20" />
+              )}
+              {isDropAfter && (
+                <div className="pointer-events-none absolute left-2 right-2 -bottom-1 h-0.5 rounded-full bg-indigo-500 shadow-xs z-20" />
+              )}
               {/* Left Block Gutter */}
               {!readOnly && (
                 <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 flex items-center gap-0.5 pt-1 shrink-0 transition-opacity">
+                  <button
+                    type="button"
+                    draggable
+                    onDragStart={(e) => {
+                      setDraggedBlockId(block.id);
+                      e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('text/plain', block.id);
+                      const rowEl = e.currentTarget.closest('[data-block-row]');
+                      if (rowEl && typeof e.dataTransfer.setDragImage === 'function') {
+                        e.dataTransfer.setDragImage(rowEl, 24, 16);
+                      }
+                    }}
+                    onDragEnd={() => {
+                      setDraggedBlockId(null);
+                      setDropTarget(null);
+                    }}
+                    title="Drag to reorder"
+                    aria-label="Drag to reorder block"
+                    className="p-1 rounded text-zinc-400 hover:text-indigo-600 hover:bg-zinc-200/70 dark:hover:bg-zinc-800 cursor-grab active:cursor-grabbing"
+                  >
+                    <GripVerticalIcon size={13} />
+                  </button>
+
                   <div className="relative">
                     <button
                       type="button"
@@ -1072,6 +1423,20 @@ export default function VisualBlockEditor({
                   </div>
                 )}
 
+                {block.type === 'table' && (
+                  <VisualTableBlock
+                    block={block}
+                    readOnly={readOnly}
+                    spellCheck={spellCheck}
+                    onUpdateHeader={updateTableHeader}
+                    onUpdateCell={updateTableCell}
+                    onAddRow={addTableRow}
+                    onRemoveRow={removeTableRow}
+                    onAddColumn={addTableColumn}
+                    onRemoveColumn={removeTableColumn}
+                  />
+                )}
+
                 {/* Inline Slash Command Menu for this block */}
                 {slashState && slashState.blockId === block.id && !readOnly && (
                   <div className="absolute left-0 top-full mt-1 z-40 w-72 max-h-64 overflow-y-auto rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#161922] shadow-2xl p-1.5">
@@ -1139,6 +1504,7 @@ export default function VisualBlockEditor({
                 { type: 'toggle', label: 'Toggle', icon: <ChevronRightIcon size={11} /> },
                 { type: 'callout', label: 'Callout', icon: <InfoIcon size={11} /> },
                 { type: 'code', label: 'Code', icon: <CodeIcon size={11} /> },
+                { type: 'table', label: 'Table', icon: <TableIcon size={11} /> },
                 { type: 'image', label: 'Image', icon: <ImageIcon size={11} /> },
                 { type: 'divider', label: 'Divider', icon: <MinusIcon size={11} /> },
               ] as const
