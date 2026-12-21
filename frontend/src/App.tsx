@@ -12,6 +12,7 @@ import { workspaceApi } from './api/workspace';
 import AmbientAudioDock from './components/workspace/AmbientAudioDock';
 import CommandHubView from './components/workspace/CommandHubView';
 import MobileBottomNav from './components/workspace/MobileBottomNav';
+import NavigationBar from './components/workspace/NavigationBar';
 import Sidebar from './components/workspace/Sidebar';
 import { MinimizeIcon, WifiOffIcon } from './components/ui/Icons';
 import {
@@ -21,7 +22,20 @@ import {
 import { useOfflineAndPwa } from './hooks/useOfflineAndPwa';
 import { useReminderPoller } from './hooks/useReminderPoller';
 import { useUIStore } from './store/uiStore';
-import type { Folder, NavView, Note, Tag, User } from './types';
+import type { Folder, Note, Tag, User } from './types';
+import {
+  buildNavUrl,
+  DEFAULT_NAV_ENTRY,
+  getNavHistoryState,
+  getViewLabel,
+  isOsFullView as checkIsOsFullView,
+  navEntryKey,
+  normalizeNavEntry,
+  parseNavFromSearch,
+  readStoredNavMaxIdx,
+  writeStoredNavMaxIdx,
+  type NavEntry,
+} from './utils/navigation';
 import {
   createSampleSharePayload,
   loadPendingShare,
@@ -97,6 +111,20 @@ export default function App() {
   const [syncingOffline, setSyncingOffline] = useState(false);
   const syncingRef = useRef(false);
   const autoCreatingTodayRef = useRef(false);
+  const navReadyRef = useRef(false);
+  const navIndexRef = useRef(0);
+  const navMaxIndexRef = useRef(0);
+  const lastNavKeyRef = useRef<string | null>(null);
+  const replaceNextNavRef = useRef(false);
+  const tourOpenRef = useRef(false);
+  const navEntriesRef = useRef<NavEntry[]>([]);
+  const [navMeta, setNavMeta] = useState<{ idx: number; maxIdx: number }>(() => {
+    if (typeof window === 'undefined') return { idx: 0, maxIdx: 0 };
+    const saved = getNavHistoryState(window.history.state);
+    const idx = saved?.idx ?? 0;
+    const maxIdx = Math.max(idx, readStoredNavMaxIdx());
+    return { idx, maxIdx };
+  });
 
   const {
     isOnline,
@@ -115,6 +143,7 @@ export default function App() {
     searchQuery,
     sortBy,
     setView,
+    applyNavEntry,
     sidebarCollapsed,
     toggleSidebar,
     setCommandPaletteOpen,
@@ -175,10 +204,36 @@ export default function App() {
     };
   }, [authToken, user, queryClient]);
 
-  // Global keyboard shortcuts: Cmd/Ctrl+K (Command Palette), Cmd/Ctrl+Shift+K (Keyword Search), Cmd/Ctrl+\ (Sidebar), Cmd/Ctrl+Shift+F (Zen Mode)
+  const isAuthenticated = Boolean(authToken && user);
+
+  useEffect(() => {
+    tourOpenRef.current = tourOpen;
+  }, [tourOpen]);
+
+  const handleGoBack = useCallback(() => {
+    if (navIndexRef.current > 0) {
+      window.history.back();
+    }
+  }, []);
+
+  const handleGoForward = useCallback(() => {
+    if (navIndexRef.current < navMaxIndexRef.current) {
+      window.history.forward();
+    }
+  }, []);
+
+  // Global keyboard shortcuts: Cmd/Ctrl+K (Command Palette), Cmd/Ctrl+Shift+K (Keyword Search), Cmd/Ctrl+\ (Sidebar), Cmd/Ctrl+Shift+F (Zen Mode), Alt+←/→ or Cmd/Ctrl+[/] (Back/Forward)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const isMod = e.metaKey || e.ctrlKey;
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
       if (isMod && e.shiftKey && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setCommandPaletteOpen(false);
@@ -193,47 +248,155 @@ export default function App() {
       } else if (isMod && e.shiftKey && e.key.toLowerCase() === 'f') {
         e.preventDefault();
         toggleZenMode();
+      } else if (isAuthenticated && !isTyping) {
+        if (
+          (e.altKey && !isMod && e.key === 'ArrowLeft') ||
+          (isMod && !e.altKey && !e.shiftKey && e.key === '[')
+        ) {
+          e.preventDefault();
+          handleGoBack();
+        } else if (
+          (e.altKey && !isMod && e.key === 'ArrowRight') ||
+          (isMod && !e.altKey && !e.shiftKey && e.key === ']')
+        ) {
+          e.preventDefault();
+          handleGoForward();
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [commandPaletteOpen, setCommandPaletteOpen, setView, setZenMode, toggleSidebar, toggleZenMode]);
+  }, [
+    commandPaletteOpen,
+    handleGoBack,
+    handleGoForward,
+    isAuthenticated,
+    setCommandPaletteOpen,
+    setView,
+    setZenMode,
+    toggleSidebar,
+    toggleZenMode,
+  ]);
 
-  const isAuthenticated = Boolean(authToken && user);
-
-  // Capture ?share=1 Web Clipper / iOS Shortcut links and ?view= PWA shortcuts on mount
+  // Capture ?share=1 Web Clipper / iOS Shortcut links and hydrate initial URL route on mount
   useEffect(() => {
     stashUrlShareFromLocation();
-    const params = new URLSearchParams(window.location.search);
-    const requestedView = params.get('view');
-    const validViews = new Set<NavView>([
-      'hub',
-      'today',
-      'all',
-      'html',
-      'files',
-      'finance',
-      'board',
-      'study',
-      'insights',
-      'search',
-      'calendar',
-      'vault',
-      'toolkit',
-      'canvas',
-      'graph',
-    ]);
-    if (requestedView && validViews.has(requestedView as NavView)) {
-      setView(requestedView as NavView);
-      params.delete('view');
-      const nextSearch = params.toString();
-      window.history.replaceState(
-        {},
-        '',
-        `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`
+    const preserveShareInbox = new URLSearchParams(window.location.search).has(
+      'share_inbox'
+    );
+    const savedState = getNavHistoryState(window.history.state);
+    const parsedFromUrl = parseNavFromSearch(window.location.search);
+    const initialEntry = normalizeNavEntry(
+      parsedFromUrl ?? savedState?.entry ?? DEFAULT_NAV_ENTRY
+    );
+    const initialIdx = savedState?.idx ?? 0;
+    const initialMaxIdx = savedState
+      ? Math.max(initialIdx, readStoredNavMaxIdx())
+      : 0;
+
+    applyNavEntry(initialEntry);
+    window.history.replaceState(
+      { __dnNav: true, idx: initialIdx, entry: initialEntry },
+      '',
+      buildNavUrl(initialEntry, { preserveShareInbox })
+    );
+
+    navIndexRef.current = initialIdx;
+    navMaxIndexRef.current = initialMaxIdx;
+    writeStoredNavMaxIdx(initialMaxIdx);
+    navEntriesRef.current[initialIdx] = initialEntry;
+    lastNavKeyRef.current = navEntryKey(initialEntry);
+    navReadyRef.current = true;
+  }, [applyNavEntry]);
+
+  // Sync browser Back/Forward buttons (and macOS trackpad swipe) with app navigation state
+  useEffect(() => {
+    const handlePopState = (e: PopStateEvent) => {
+      const saved = getNavHistoryState(e.state);
+      const target = normalizeNavEntry(
+        saved?.entry ??
+          parseNavFromSearch(window.location.search) ??
+          DEFAULT_NAV_ENTRY
       );
+      const nextIdx =
+        saved?.idx !== undefined
+          ? saved.idx
+          : Math.max(0, navIndexRef.current - 1);
+
+      navIndexRef.current = nextIdx;
+      if (nextIdx > navMaxIndexRef.current) {
+        navMaxIndexRef.current = nextIdx;
+        writeStoredNavMaxIdx(nextIdx);
+      }
+      navEntriesRef.current[nextIdx] = target;
+      lastNavKeyRef.current = navEntryKey(target);
+
+      if (checkIsOsFullView(target.view) || target.noteId === null) {
+        setZenMode(false);
+      }
+      applyNavEntry(target);
+      setNavMeta({ idx: nextIdx, maxIdx: navMaxIndexRef.current });
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [applyNavEntry, setZenMode]);
+
+  // Push or replace browser history entry whenever in-app navigation changes
+  const currentNavEntry = useMemo<NavEntry>(
+    () =>
+      normalizeNavEntry({
+        view: activeView,
+        folderId: activeFolderId,
+        tagId: activeTagId,
+        noteId: selectedNoteId,
+      }),
+    [activeView, activeFolderId, activeTagId, selectedNoteId]
+  );
+  const currentNavKey = useMemo(
+    () => navEntryKey(currentNavEntry),
+    [currentNavEntry]
+  );
+
+  useEffect(() => {
+    if (!navReadyRef.current || !isAuthenticated) return;
+    if (lastNavKeyRef.current === currentNavKey) return;
+
+    const shouldReplace = replaceNextNavRef.current || tourOpenRef.current;
+    replaceNextNavRef.current = false;
+
+    if (shouldReplace) {
+      const idx = navIndexRef.current;
+      navEntriesRef.current[idx] = currentNavEntry;
+      lastNavKeyRef.current = currentNavKey;
+      window.history.replaceState(
+        { __dnNav: true, idx, entry: currentNavEntry },
+        '',
+        buildNavUrl(currentNavEntry)
+      );
+      return;
     }
-  }, [setView]);
+
+    const nextIdx = navIndexRef.current + 1;
+    navIndexRef.current = nextIdx;
+    navMaxIndexRef.current = nextIdx;
+    navEntriesRef.current = navEntriesRef.current.slice(0, nextIdx);
+    navEntriesRef.current[nextIdx] = currentNavEntry;
+    writeStoredNavMaxIdx(nextIdx);
+    lastNavKeyRef.current = currentNavKey;
+
+    window.history.pushState(
+      { __dnNav: true, idx: nextIdx, entry: currentNavEntry },
+      '',
+      buildNavUrl(currentNavEntry)
+    );
+    queueMicrotask(() => {
+      setNavMeta({
+        idx: navIndexRef.current,
+        maxIdx: navMaxIndexRef.current,
+      });
+    });
+  }, [currentNavEntry, currentNavKey, isAuthenticated]);
 
   // Load any pending shared payload (from sessionStorage or IndexedDB) once signed in
   useEffect(() => {
@@ -305,19 +468,7 @@ export default function App() {
     return params;
   }, [activeView, activeFolderId, activeTagId, searchQuery, sortBy]);
 
-  const isOsFullView =
-    activeView === 'hub' ||
-    activeView === 'search' ||
-    activeView === 'files' ||
-    activeView === 'board' ||
-    activeView === 'canvas' ||
-    activeView === 'graph' ||
-    activeView === 'study' ||
-    activeView === 'vault' ||
-    activeView === 'finance' ||
-    activeView === 'toolkit' ||
-    activeView === 'calendar' ||
-    activeView === 'insights';
+  const isOsFullView = checkIsOsFullView(activeView);
 
   const { data: notes = [], isLoading: notesLoading } = useQuery({
     queryKey: ['notes', notesQueryParams],
@@ -404,6 +555,42 @@ export default function App() {
     return selectedNoteInList;
   }, [fetchedSelectedNote, selectedNoteId, selectedNoteInList]);
 
+  // Keep document.title synced so browser Back/Forward history dropdown shows readable page names
+  useEffect(() => {
+    if (!isAuthenticated) {
+      document.title = 'Daily Notes — All-in-One Daily Work OS';
+      return;
+    }
+    if (selectedNote && !isOsFullView) {
+      document.title = `${selectedNote.title || 'Untitled Note'} — Daily Notes`;
+      return;
+    }
+    if (activeView === 'folder') {
+      if (activeFolderId === 'unfiled') {
+        document.title = 'Unfiled — Daily Notes';
+      } else {
+        const folder = folders.find((f) => f.id === activeFolderId);
+        document.title = `${folder ? folder.name : 'Notebook'} — Daily Notes`;
+      }
+      return;
+    }
+    if (activeView === 'tag') {
+      const tag = tags.find((t) => t.id === activeTagId);
+      document.title = `${tag ? `#${tag.name}` : 'Tag'} — Daily Notes`;
+      return;
+    }
+    document.title = `${getViewLabel(activeView)} — Daily Notes`;
+  }, [
+    isAuthenticated,
+    selectedNote,
+    isOsFullView,
+    activeView,
+    activeFolderId,
+    activeTagId,
+    folders,
+    tags,
+  ]);
+
   const invalidateWorkspace = useCallback(async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['notes'] }),
@@ -425,6 +612,7 @@ export default function App() {
       if (result.createdIdMap.size > 0 && selectedNoteId !== null) {
         const mappedId = result.createdIdMap.get(selectedNoteId);
         if (mappedId !== undefined) {
+          replaceNextNavRef.current = true;
           setSelectedNoteId(mappedId);
         }
       }
@@ -451,7 +639,8 @@ export default function App() {
 
   const handleCreateNote = async (
     template?: NoteTemplate,
-    customDateIso?: string
+    customDateIso?: string,
+    opts?: { replaceHistory?: boolean }
   ) => {
     const payload: CreateNotePayload = {
       title: template?.title ?? 'Untitled Note',
@@ -514,6 +703,7 @@ export default function App() {
       ) {
         setView('all');
       }
+      if (opts?.replaceHistory) replaceNextNavRef.current = true;
       setSelectedNoteId(tempId);
       toast('Saved offline — will sync when online');
     };
@@ -546,6 +736,7 @@ export default function App() {
       if (activeView === 'html') {
         setView('all');
       }
+      if (opts?.replaceHistory) replaceNextNavRef.current = true;
       setSelectedNoteId(created.id);
       await invalidateWorkspace();
       toast.success('Note created');
@@ -578,7 +769,7 @@ export default function App() {
     autoCreatingTodayRef.current = true;
     markAutoCreatedToday(user.id, todayKey);
     const tpl = buildDailyJournalTemplate();
-    void handleCreateNote(tpl).finally(() => {
+    void handleCreateNote(tpl, undefined, { replaceHistory: true }).finally(() => {
       autoCreatingTodayRef.current = false;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -680,6 +871,7 @@ export default function App() {
     try {
       await notesApi.trashNote(note.id);
       if (selectedNoteId === note.id) {
+        replaceNextNavRef.current = true;
         setSelectedNoteId(null);
       }
       await invalidateWorkspace();
@@ -706,6 +898,7 @@ export default function App() {
     try {
       await notesApi.deleteNotePermanently(note.id);
       if (selectedNoteId === note.id) {
+        replaceNextNavRef.current = true;
         setSelectedNoteId(null);
       }
       await invalidateWorkspace();
@@ -721,6 +914,7 @@ export default function App() {
     }
     try {
       const res = await notesApi.emptyTrash();
+      replaceNextNavRef.current = true;
       setSelectedNoteId(null);
       await invalidateWorkspace();
       toast.success(`Deleted ${res.deletedCount} trashed notes`);
@@ -981,23 +1175,55 @@ export default function App() {
     (note: Note) => {
       setSplitNoteId(note.id);
       setSplitOpen(true);
-      if (selectedNoteId === null) {
-        const other = allActiveNotes.find((n) => n.id !== note.id);
-        setSelectedNoteId(other ? other.id : note.id);
-      }
+      const nextMainId =
+        selectedNoteId === null
+          ? (allActiveNotes.find((n) => n.id !== note.id)?.id ?? note.id)
+          : selectedNoteId;
       if (isOsFullView) {
         const mainNote = allActiveNotes.find((n) => n.id === selectedNoteId);
         setView(mainNote && isHtmlDocument(mainNote.content) ? 'html' : 'all');
+      }
+      if (selectedNoteId === null) {
+        setSelectedNoteId(nextMainId);
       }
     },
     [allActiveNotes, isOsFullView, selectedNoteId, setSelectedNoteId, setView]
   );
 
+  const handleBackMobile = useCallback(() => {
+    const prevEntry =
+      navIndexRef.current > 0
+        ? navEntriesRef.current[navIndexRef.current - 1]
+        : null;
+    if (
+      prevEntry &&
+      prevEntry.view === activeView &&
+      prevEntry.folderId === activeFolderId &&
+      prevEntry.tagId === activeTagId &&
+      prevEntry.noteId === null
+    ) {
+      window.history.back();
+      return;
+    }
+    setSelectedNoteId(null);
+  }, [activeFolderId, activeTagId, activeView, setSelectedNoteId]);
+
   const handleLogout = () => {
     localStorage.removeItem('authToken');
     setAuthToken(null);
     setUser(null);
-    setSelectedNoteId(null);
+    applyNavEntry(DEFAULT_NAV_ENTRY);
+    navIndexRef.current = 0;
+    navMaxIndexRef.current = 0;
+    writeStoredNavMaxIdx(0);
+    navEntriesRef.current = [DEFAULT_NAV_ENTRY];
+    lastNavKeyRef.current = navEntryKey(DEFAULT_NAV_ENTRY);
+    window.history.replaceState(
+      { __dnNav: true, idx: 0, entry: DEFAULT_NAV_ENTRY },
+      '',
+      '/'
+    );
+    setNavMeta({ idx: 0, maxIdx: 0 });
     setSplitOpen(false);
     setSplitNoteId(null);
     setTourOpen(false);
@@ -1070,6 +1296,22 @@ export default function App() {
           !zenMode && (!selectedNoteId || isOsFullView) ? 'pb-14 md:pb-0' : ''
         }`}
       >
+        {!zenMode && (
+          <NavigationBar
+            activeView={activeView}
+            activeFolderId={activeFolderId}
+            activeTagId={activeTagId}
+            selectedNote={selectedNote}
+            folders={folders}
+            tags={tags}
+            canGoBack={navMeta.idx > 0}
+            canGoForward={navMeta.idx < navMeta.maxIdx}
+            onGoBack={handleGoBack}
+            onGoForward={handleGoForward}
+            onGoHome={() => setView('hub')}
+            onGoToViewList={() => setSelectedNoteId(null)}
+          />
+        )}
         {(!isOnline || pendingCount > 0) && (
           <div
             className={`px-4 py-1.5 text-[11px] font-medium flex items-center justify-between gap-2 shrink-0 border-b ${
@@ -1247,7 +1489,7 @@ export default function App() {
               onCreateNote={(tpl) => void handleCreateNote(tpl)}
               onOpenOrCreateWikiLink={(t) => void handleOpenOrCreateWikiLink(t)}
               onConvertHtmlToNote={handleConvertHtmlToNote}
-              onBackMobile={() => setSelectedNoteId(null)}
+              onBackMobile={handleBackMobile}
               splitOpen={splitOpen}
               onToggleSplit={handleToggleSplit}
               onOpenAppearance={() => setAppearanceOpen(true)}

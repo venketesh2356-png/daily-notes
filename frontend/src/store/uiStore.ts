@@ -199,6 +199,12 @@ interface UIState {
     view: NavView,
     opts?: { folderId?: number | 'unfiled' | null; tagId?: number | null }
   ) => void;
+  applyNavEntry: (entry: {
+    view: NavView;
+    folderId: number | 'unfiled' | null;
+    tagId: number | null;
+    noteId: number | null;
+  }) => void;
   setSelectedNoteId: (id: number | null) => void;
   setSearchQuery: (q: string) => void;
   setKeywordSearchQuery: (q: string) => void;
@@ -306,6 +312,16 @@ export const useUIStore = create<UIState>((set) => ({
       activeView: view,
       activeFolderId: view === 'folder' ? (opts?.folderId ?? null) : null,
       activeTagId: view === 'tag' ? (opts?.tagId ?? null) : null,
+      selectedNoteId: null,
+      mobileSidebarOpen: false,
+    }),
+
+  applyNavEntry: (entry) =>
+    set({
+      activeView: entry.view,
+      activeFolderId: entry.view === 'folder' ? entry.folderId : null,
+      activeTagId: entry.view === 'tag' ? entry.tagId : null,
+      selectedNoteId: entry.noteId,
       mobileSidebarOpen: false,
     }),
 

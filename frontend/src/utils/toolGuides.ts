@@ -102,7 +102,7 @@ export const TOOL_GUIDES: ToolGuideEntry[] = [
       { name: 'Focus Sound Widget', desc: 'Start ambient rain, coding hum, or zen drone without leaving the hub.' },
       { name: 'Recent Notes & HTML', desc: 'Jump straight back into your latest edited pages or saved web reports.' },
     ],
-    proTip: 'Press ⌘K (Ctrl+K on Windows) from anywhere in the app to search or jump to any tool instantly.',
+    proTip: 'Press ⌘K (Ctrl+K) to jump anywhere, or use the top Back/Forward buttons (Alt+←/→ or ⌘[/]) and your browser Back button to move smoothly between pages and notes.',
     navView: 'hub',
   },
   {
