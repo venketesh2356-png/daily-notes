@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { useEscape } from '../../hooks/useEscape';
 import toast from 'react-hot-toast';
 import { formatByteSize } from '../../utils/htmlImport';
 import { compressImageForUpload } from '../../utils/imageCompress';
@@ -100,6 +101,10 @@ export default function GoogleDriveFilesPane({
     file: GoogleDriveFile;
     objectUrl: string;
   } | null>(null);
+  useEscape(() => {
+    if (preview) URL.revokeObjectURL(preview.objectUrl);
+    setPreview(null);
+  }, preview !== null);
   const [previewLoadingId, setPreviewLoadingId] = useState<string | null>(null);
 
   const isConnected = hasToken && Boolean(meta);

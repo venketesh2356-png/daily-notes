@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useEscape } from '../../hooks/useEscape';
 import { useUIStore } from '../../store/uiStore';
 import {
   TOOL_GUIDE_CATEGORIES,
@@ -36,16 +37,7 @@ function ToolGuideDialog({
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState<ToolGuideCategory | 'All'>('All');
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        closeToolGuide();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [closeToolGuide]);
+  useEscape(closeToolGuide);
 
   const filteredGuides = useMemo(() => {
     const q = search.trim().toLowerCase();

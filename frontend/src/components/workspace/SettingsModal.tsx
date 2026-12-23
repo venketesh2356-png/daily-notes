@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { useEscape } from '../../hooks/useEscape';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { authApi, downloadRecoveryKeyFile } from '../../api/auth';
@@ -106,6 +107,13 @@ export default function SettingsModal({
     queryFn: () => authApi.getConfig(),
     enabled: open && !hasPassword,
   });
+
+  useEscape(() => {
+    // The recovery key is shown only once, and the rest must finish first.
+    const keepOpen =
+      revealedKey || importProgress || savingPassword || generatingKey || deleting;
+    if (!keepOpen) onClose();
+  }, open);
 
   if (!open) return null;
 

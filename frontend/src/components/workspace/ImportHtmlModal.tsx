@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { useEscape } from '../../hooks/useEscape';
 import { useQuery } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { authApi } from '../../api/auth';
@@ -72,6 +73,10 @@ export default function ImportHtmlModal({
     enabled: open,
   });
   const maxHtmlBytes = usage?.maxFileSizeBytes ?? DEFAULT_MAX_HTML_BYTES;
+
+  useEscape(() => {
+    if (!importing) onClose();
+  }, open);
 
   if (!open) return null;
 

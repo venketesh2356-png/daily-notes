@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { useEscape } from '../../hooks/useEscape';
 import { LockIcon, ShieldIcon, UnlockIcon, XIcon } from '../ui/Icons';
 
 interface LockNoteModalProps {
@@ -27,6 +28,9 @@ export default function LockNoteModal({
   const [hint, setHint] = useState(currentHint ?? '');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  useEscape(() => {
+    if (!busy) onClose();
+  });
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();

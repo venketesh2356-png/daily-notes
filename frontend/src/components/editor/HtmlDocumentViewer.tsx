@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useEscape } from '../../hooks/useEscape';
 import {
   downloadHtmlDocument,
   formatByteSize,
@@ -33,6 +34,7 @@ export default function HtmlDocumentViewer({
 }: HtmlDocumentViewerProps) {
   const [viewMode, setViewMode] = useState<'preview' | 'source'>('preview');
   const [fullscreen, setFullscreen] = useState(false);
+  useEscape(() => setFullscreen(false), fullscreen);
   const [converting, setConverting] = useState(false);
 
   const byteSize = new Blob([rawHtml]).size;

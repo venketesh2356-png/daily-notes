@@ -316,7 +316,7 @@ export default function WorkToolkitView({ onSaveToNote }: WorkToolkitViewProps) 
                       ]);
                     }
                   }}
-                  placeholder="Try sqrt(144) + 25 * 1.18 or pow(2, 10)"
+                  placeholder="Try 1,000 + 18% or sqrt(144) * 2"
                   className="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0f1117] text-sm font-mono"
                 />
                 <div className="p-3 rounded-xl bg-indigo-50/60 dark:bg-indigo-950/30 flex items-center justify-between">

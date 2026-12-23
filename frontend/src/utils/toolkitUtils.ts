@@ -11,6 +11,8 @@ export function evaluateMathExpression(raw: string): number {
     | { kind: 'comma' };
 
   const tokens: Token[] = [];
+  // For each open bracket: do commas separate values, as in max(1,200)?
+  const commaSeparates: boolean[] = [];
   let i = 0;
 
   while (i < input.length) {
@@ -20,6 +22,13 @@ export function evaluateMathExpression(raw: string): number {
       continue;
     }
     if (/[0-9.]/.test(ch)) {
+      // 1,000 or 1,00,000
+      const grouped = /^\d{1,3}(?:,\d{2,3})*,\d{3}(?![\d,])(?:\.\d+)?/.exec(input.slice(i));
+      if (grouped && !commaSeparates.at(-1)) {
+        tokens.push({ kind: 'num', val: Number(grouped[0].replaceAll(',', '')) });
+        i += grouped[0].length;
+        continue;
+      }
       let numStr = '';
       while (i < input.length && /[0-9.]/.test(input[i])) {
         numStr += input[i++];
@@ -43,6 +52,14 @@ export function evaluateMathExpression(raw: string): number {
       continue;
     }
     if (ch === '(' || ch === ')') {
+      if (ch === '(') {
+        const before = tokens.at(-1);
+        commaSeparates.push(
+          before?.kind === 'id' && ['pow', 'min', 'max'].includes(before.val)
+        );
+      } else {
+        commaSeparates.pop();
+      }
       tokens.push({ kind: 'paren', val: ch });
       i++;
       continue;
@@ -63,12 +80,23 @@ export function evaluateMathExpression(raw: string): number {
   const isParen = (t: Token | undefined, p: '(' | ')'): boolean =>
     t?.kind === 'paren' && t.val === p;
 
+  // % is "percent" at the end of a value (10%), and "remainder" between two (7 % 3).
+  const isPercentSign = (): boolean => {
+    if (!isOp(peek(), '%')) return false;
+    const next = tokens[pos + 1];
+    return !next || next.kind === 'op' || next.kind === 'comma' || isParen(next, ')');
+  };
+  let lastPercent = { start: -1, end: -1 };
+
   const parseExpr = (): number => {
     let left = parseTerm();
     while (isOp(peek(), '+', '-')) {
       const tok = consume();
       const op = tok.kind === 'op' ? tok.val : '+';
-      const right = parseTerm();
+      const start = pos;
+      let right = parseTerm();
+      // 200 + 10% adds 10% of 200.
+      if (lastPercent.start === start && lastPercent.end === pos) right *= left;
       left = op === '+' ? left + right : left - right;
     }
     return left;
@@ -102,15 +130,20 @@ export function evaluateMathExpression(raw: string): number {
   };
 
   const parseUnary = (): number => {
-    if (isOp(peek(), '-')) {
-      consume();
-      return -parseUnary();
+    const start = pos;
+    if (isOp(peek(), '-', '+')) {
+      const minus = isOp(consume(), '-');
+      const val = parseUnary();
+      if (lastPercent.end === pos) lastPercent = { start, end: pos };
+      return minus ? -val : val;
     }
-    if (isOp(peek(), '+')) {
+    let val = parsePrimary();
+    while (isPercentSign()) {
       consume();
-      return parseUnary();
+      val /= 100;
+      lastPercent = { start, end: pos };
     }
-    return parsePrimary();
+    return val;
   };
 
   const parsePrimary = (): number => {

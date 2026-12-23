@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState, type DragEvent } from 'react';
+import { useEscape } from '../../hooks/useEscape';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import {
@@ -101,6 +102,8 @@ export default function FilesVaultView({ onSaveToNote }: FilesVaultViewProps) {
 
   const [previewFile, setPreviewFile] = useState<CloudFile | null>(null);
   const [editingFile, setEditingFile] = useState<CloudFile | null>(null);
+  useEscape(() => setPreviewFile(null), previewFile !== null);
+  useEscape(() => setEditingFile(null), editingFile !== null);
   const [editName, setEditName] = useState('');
   const [editCategory, setEditCategory] = useState('general');
   const [savingEdit, setSavingEdit] = useState(false);

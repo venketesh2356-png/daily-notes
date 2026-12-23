@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useEscape } from '../../hooks/useEscape';
 import { useUIStore } from '../../store/uiStore';
 import type { NavView } from '../../types';
 import {
@@ -323,13 +324,10 @@ function GuidedTourDialog({
     setStepIndex((i) => Math.max(0, i - 1));
   }, []);
 
-  // Keyboard navigation: Right / Left / Escape
+  // Keyboard navigation: Right / Left
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      } else if (e.key === 'ArrowRight') {
+      if (e.key === 'ArrowRight') {
         e.preventDefault();
         handleNext();
       } else if (e.key === 'ArrowLeft') {
@@ -339,7 +337,8 @@ function GuidedTourDialog({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose, handleNext, handleBack]);
+  }, [handleNext, handleBack]);
+  useEscape(onClose);
 
   const handleCta = () => {
     const action = step.ctaAction;

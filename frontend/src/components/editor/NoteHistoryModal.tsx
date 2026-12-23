@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useEscape } from '../../hooks/useEscape';
 import toast from 'react-hot-toast';
 import { notesApi } from '../../api/notes';
 import type { Note, NoteVersion } from '../../types';
@@ -87,13 +88,7 @@ export default function NoteHistoryModal({
   >({});
 
   // Close on Escape
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  useEscape(onClose);
 
   // Initial fetch of version history + decrypt encrypted snapshots in memory
   useEffect(() => {

@@ -35,6 +35,7 @@ import {
   UploadIcon,
   XIcon,
 } from '../ui/Icons';
+import FormattedField from './FormattedField';
 
 interface VisualBlockOption {
   id: string;
@@ -196,6 +197,7 @@ interface VisualTableBlockProps {
   onRemoveRow: (block: EditorBlock, rowIdx: number) => void;
   onAddColumn: (block: EditorBlock) => void;
   onRemoveColumn: (block: EditorBlock, colIdx: number) => void;
+  onOpenWikiLink?: (title: string) => void;
 }
 
 function VisualTableBlock({
@@ -208,6 +210,7 @@ function VisualTableBlock({
   onRemoveRow,
   onAddColumn,
   onRemoveColumn,
+  onOpenWikiLink,
 }: VisualTableBlockProps) {
   const { headers, rows } = normalizeTableData(block);
   return (
@@ -251,15 +254,17 @@ function VisualTableBlock({
                   key={cIdx}
                   className="relative group/col border-b border-r last:border-r-0 border-zinc-200 dark:border-zinc-800 p-0 min-w-[120px]"
                 >
-                  <input
-                    type="text"
-                    value={h}
-                    disabled={readOnly}
-                    spellCheck={spellCheck}
-                    placeholder={`Column ${cIdx + 1}`}
-                    onChange={(e) => onUpdateHeader(block, cIdx, e.target.value)}
-                    className="w-full bg-transparent px-3 py-2 pr-7 font-semibold text-left text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:bg-indigo-50/50 dark:focus:bg-indigo-950/30"
-                  />
+                  <FormattedField onOpenWikiLink={onOpenWikiLink}>
+                    <input
+                      type="text"
+                      value={h}
+                      disabled={readOnly}
+                      spellCheck={spellCheck}
+                      placeholder={`Column ${cIdx + 1}`}
+                      onChange={(e) => onUpdateHeader(block, cIdx, e.target.value)}
+                      className="w-full bg-transparent px-3 py-2 pr-7 font-semibold text-left text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:bg-indigo-50/50 dark:focus:bg-indigo-950/30"
+                    />
+                  </FormattedField>
                   {!readOnly && headers.length > 1 && (
                     <button
                       type="button"
@@ -288,27 +293,29 @@ function VisualTableBlock({
                     key={cIdx}
                     className="border-r last:border-r-0 border-zinc-200/80 dark:border-zinc-800/80 p-0"
                   >
-                    <input
-                      type="text"
-                      value={row[cIdx] ?? ''}
-                      disabled={readOnly}
-                      spellCheck={spellCheck}
-                      placeholder="…"
-                      onChange={(e) =>
-                        onUpdateCell(block, rIdx, cIdx, e.target.value)
-                      }
-                      onKeyDown={(e) => {
-                        if (
-                          e.key === 'Enter' &&
-                          !e.shiftKey &&
-                          rIdx === rows.length - 1
-                        ) {
-                          e.preventDefault();
-                          onAddRow(block);
+                    <FormattedField onOpenWikiLink={onOpenWikiLink}>
+                      <input
+                        type="text"
+                        value={row[cIdx] ?? ''}
+                        disabled={readOnly}
+                        spellCheck={spellCheck}
+                        placeholder="…"
+                        onChange={(e) =>
+                          onUpdateCell(block, rIdx, cIdx, e.target.value)
                         }
-                      }}
-                      className="w-full bg-transparent px-3 py-2 text-zinc-800 dark:text-zinc-200 placeholder:text-zinc-300 dark:placeholder:text-zinc-600 focus:outline-none focus:bg-indigo-50/40 dark:focus:bg-indigo-950/25"
-                    />
+                        onKeyDown={(e) => {
+                          if (
+                            e.key === 'Enter' &&
+                            !e.shiftKey &&
+                            rIdx === rows.length - 1
+                          ) {
+                            e.preventDefault();
+                            onAddRow(block);
+                          }
+                        }}
+                        className="w-full bg-transparent px-3 py-2 text-zinc-800 dark:text-zinc-200 placeholder:text-zinc-300 dark:placeholder:text-zinc-600 focus:outline-none focus:bg-indigo-50/40 dark:focus:bg-indigo-950/25"
+                      />
+                    </FormattedField>
                   </td>
                 ))}
                 {!readOnly && (
@@ -355,6 +362,7 @@ interface VisualBlockEditorProps {
   onChangeMarkdown: (markdown: string) => void;
   onUploadImage?: (file: File) => Promise<string>;
   onManualSave?: () => void;
+  onOpenWikiLink?: (title: string) => void;
 }
 
 export default function VisualBlockEditor({
@@ -367,6 +375,7 @@ export default function VisualBlockEditor({
   onChangeMarkdown,
   onUploadImage,
   onManualSave,
+  onOpenWikiLink,
 }: VisualBlockEditorProps) {
   const [blocks, setBlocks] = useState<EditorBlock[]>(() =>
     markdownToBlocks(initialMarkdown)
@@ -959,96 +968,7 @@ export default function VisualBlockEditor({
                 )}
 
                 {block.type === 'h1' && (
-                  <textarea
-                    ref={(el) => {
-                      inputRefs.current[block.id] = el;
-                      syncTextareaHeight(el);
-                    }}
-                    rows={1}
-                    value={block.text}
-                    disabled={readOnly}
-                    spellCheck={spellCheck}
-                    placeholder="Heading 1"
-                    onFocus={() => setFocusedBlockId(block.id)}
-                    onChange={(e) => {
-                      syncTextareaHeight(e.target);
-                      handleMainTextChange(block, e.target.value);
-                    }}
-                    onKeyDown={(e) => handleMainKeyDown(e, block)}
-                    className="w-full resize-none overflow-hidden bg-transparent py-1 text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50 placeholder:text-zinc-300 dark:placeholder:text-zinc-600 focus:outline-none"
-                  />
-                )}
-
-                {block.type === 'h2' && (
-                  <textarea
-                    ref={(el) => {
-                      inputRefs.current[block.id] = el;
-                      syncTextareaHeight(el);
-                    }}
-                    rows={1}
-                    value={block.text}
-                    disabled={readOnly}
-                    spellCheck={spellCheck}
-                    placeholder="Heading 2"
-                    onFocus={() => setFocusedBlockId(block.id)}
-                    onChange={(e) => {
-                      syncTextareaHeight(e.target);
-                      handleMainTextChange(block, e.target.value);
-                    }}
-                    onKeyDown={(e) => handleMainKeyDown(e, block)}
-                    className="w-full resize-none overflow-hidden bg-transparent py-1 text-xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-300 dark:placeholder:text-zinc-600 focus:outline-none"
-                  />
-                )}
-
-                {block.type === 'h3' && (
-                  <textarea
-                    ref={(el) => {
-                      inputRefs.current[block.id] = el;
-                      syncTextareaHeight(el);
-                    }}
-                    rows={1}
-                    value={block.text}
-                    disabled={readOnly}
-                    spellCheck={spellCheck}
-                    placeholder="Heading 3"
-                    onFocus={() => setFocusedBlockId(block.id)}
-                    onChange={(e) => {
-                      syncTextareaHeight(e.target);
-                      handleMainTextChange(block, e.target.value);
-                    }}
-                    onKeyDown={(e) => handleMainKeyDown(e, block)}
-                    className="w-full resize-none overflow-hidden bg-transparent py-1 text-base font-semibold text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-300 dark:placeholder:text-zinc-600 focus:outline-none"
-                  />
-                )}
-
-                {block.type === 'paragraph' && (
-                  <textarea
-                    ref={(el) => {
-                      inputRefs.current[block.id] = el;
-                      syncTextareaHeight(el);
-                    }}
-                    rows={1}
-                    value={block.text}
-                    disabled={readOnly}
-                    spellCheck={spellCheck}
-                    placeholder={
-                      focusedBlockId === block.id || blocks.length === 1
-                        ? "Type '/' to insert blocks, or start writing..."
-                        : ''
-                    }
-                    onFocus={() => setFocusedBlockId(block.id)}
-                    onChange={(e) => {
-                      syncTextareaHeight(e.target);
-                      handleMainTextChange(block, e.target.value);
-                    }}
-                    onKeyDown={(e) => handleMainKeyDown(e, block)}
-                    className={`w-full resize-none overflow-hidden bg-transparent py-1 leading-relaxed text-zinc-800 dark:text-zinc-200 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none ${sizeClass}`}
-                  />
-                )}
-
-                {block.type === 'bullet' && (
-                  <div className="flex items-start gap-2.5 py-0.5">
-                    <span className="mt-1.5 text-zinc-400 select-none">•</span>
+                  <FormattedField onOpenWikiLink={onOpenWikiLink}>
                     <textarea
                       ref={(el) => {
                         inputRefs.current[block.id] = el;
@@ -1058,15 +978,114 @@ export default function VisualBlockEditor({
                       value={block.text}
                       disabled={readOnly}
                       spellCheck={spellCheck}
-                      placeholder="List item"
+                      placeholder="Heading 1"
                       onFocus={() => setFocusedBlockId(block.id)}
                       onChange={(e) => {
                         syncTextareaHeight(e.target);
                         handleMainTextChange(block, e.target.value);
                       }}
                       onKeyDown={(e) => handleMainKeyDown(e, block)}
-                      className={`flex-1 resize-none overflow-hidden bg-transparent py-0.5 leading-relaxed text-zinc-800 dark:text-zinc-200 placeholder:text-zinc-400 focus:outline-none ${sizeClass}`}
+                      className="w-full resize-none overflow-hidden bg-transparent py-1 text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50 placeholder:text-zinc-300 dark:placeholder:text-zinc-600 focus:outline-none"
                     />
+                  </FormattedField>
+                )}
+
+                {block.type === 'h2' && (
+                  <FormattedField onOpenWikiLink={onOpenWikiLink}>
+                    <textarea
+                      ref={(el) => {
+                        inputRefs.current[block.id] = el;
+                        syncTextareaHeight(el);
+                      }}
+                      rows={1}
+                      value={block.text}
+                      disabled={readOnly}
+                      spellCheck={spellCheck}
+                      placeholder="Heading 2"
+                      onFocus={() => setFocusedBlockId(block.id)}
+                      onChange={(e) => {
+                        syncTextareaHeight(e.target);
+                        handleMainTextChange(block, e.target.value);
+                      }}
+                      onKeyDown={(e) => handleMainKeyDown(e, block)}
+                      className="w-full resize-none overflow-hidden bg-transparent py-1 text-xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-300 dark:placeholder:text-zinc-600 focus:outline-none"
+                    />
+                  </FormattedField>
+                )}
+
+                {block.type === 'h3' && (
+                  <FormattedField onOpenWikiLink={onOpenWikiLink}>
+                    <textarea
+                      ref={(el) => {
+                        inputRefs.current[block.id] = el;
+                        syncTextareaHeight(el);
+                      }}
+                      rows={1}
+                      value={block.text}
+                      disabled={readOnly}
+                      spellCheck={spellCheck}
+                      placeholder="Heading 3"
+                      onFocus={() => setFocusedBlockId(block.id)}
+                      onChange={(e) => {
+                        syncTextareaHeight(e.target);
+                        handleMainTextChange(block, e.target.value);
+                      }}
+                      onKeyDown={(e) => handleMainKeyDown(e, block)}
+                      className="w-full resize-none overflow-hidden bg-transparent py-1 text-base font-semibold text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-300 dark:placeholder:text-zinc-600 focus:outline-none"
+                    />
+                  </FormattedField>
+                )}
+
+                {block.type === 'paragraph' && (
+                  <FormattedField onOpenWikiLink={onOpenWikiLink}>
+                    <textarea
+                      ref={(el) => {
+                        inputRefs.current[block.id] = el;
+                        syncTextareaHeight(el);
+                      }}
+                      rows={1}
+                      value={block.text}
+                      disabled={readOnly}
+                      spellCheck={spellCheck}
+                      placeholder={
+                        focusedBlockId === block.id || blocks.length === 1
+                          ? "Type '/' to insert blocks, or start writing..."
+                          : ''
+                      }
+                      onFocus={() => setFocusedBlockId(block.id)}
+                      onChange={(e) => {
+                        syncTextareaHeight(e.target);
+                        handleMainTextChange(block, e.target.value);
+                      }}
+                      onKeyDown={(e) => handleMainKeyDown(e, block)}
+                      className={`w-full resize-none overflow-hidden bg-transparent py-1 leading-relaxed text-zinc-800 dark:text-zinc-200 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none ${sizeClass}`}
+                    />
+                  </FormattedField>
+                )}
+
+                {block.type === 'bullet' && (
+                  <div className="flex items-start gap-2.5 py-0.5">
+                    <span className="mt-1.5 text-zinc-400 select-none">•</span>
+                    <FormattedField onOpenWikiLink={onOpenWikiLink}>
+                      <textarea
+                        ref={(el) => {
+                          inputRefs.current[block.id] = el;
+                          syncTextareaHeight(el);
+                        }}
+                        rows={1}
+                        value={block.text}
+                        disabled={readOnly}
+                        spellCheck={spellCheck}
+                        placeholder="List item"
+                        onFocus={() => setFocusedBlockId(block.id)}
+                        onChange={(e) => {
+                          syncTextareaHeight(e.target);
+                          handleMainTextChange(block, e.target.value);
+                        }}
+                        onKeyDown={(e) => handleMainKeyDown(e, block)}
+                        className={`flex-1 resize-none overflow-hidden bg-transparent py-0.5 leading-relaxed text-zinc-800 dark:text-zinc-200 placeholder:text-zinc-400 focus:outline-none ${sizeClass}`}
+                      />
+                    </FormattedField>
                   </div>
                 )}
 
@@ -1075,24 +1094,26 @@ export default function VisualBlockEditor({
                     <span className="mt-1 text-xs font-medium text-zinc-400 tabular-nums select-none min-w-[1.25rem]">
                       {displayNumber}.
                     </span>
-                    <textarea
-                      ref={(el) => {
-                        inputRefs.current[block.id] = el;
-                        syncTextareaHeight(el);
-                      }}
-                      rows={1}
-                      value={block.text}
-                      disabled={readOnly}
-                      spellCheck={spellCheck}
-                      placeholder="Numbered item"
-                      onFocus={() => setFocusedBlockId(block.id)}
-                      onChange={(e) => {
-                        syncTextareaHeight(e.target);
-                        handleMainTextChange(block, e.target.value);
-                      }}
-                      onKeyDown={(e) => handleMainKeyDown(e, block)}
-                      className={`flex-1 resize-none overflow-hidden bg-transparent py-0.5 leading-relaxed text-zinc-800 dark:text-zinc-200 placeholder:text-zinc-400 focus:outline-none ${sizeClass}`}
-                    />
+                    <FormattedField onOpenWikiLink={onOpenWikiLink}>
+                      <textarea
+                        ref={(el) => {
+                          inputRefs.current[block.id] = el;
+                          syncTextareaHeight(el);
+                        }}
+                        rows={1}
+                        value={block.text}
+                        disabled={readOnly}
+                        spellCheck={spellCheck}
+                        placeholder="Numbered item"
+                        onFocus={() => setFocusedBlockId(block.id)}
+                        onChange={(e) => {
+                          syncTextareaHeight(e.target);
+                          handleMainTextChange(block, e.target.value);
+                        }}
+                        onKeyDown={(e) => handleMainKeyDown(e, block)}
+                        className={`flex-1 resize-none overflow-hidden bg-transparent py-0.5 leading-relaxed text-zinc-800 dark:text-zinc-200 placeholder:text-zinc-400 focus:outline-none ${sizeClass}`}
+                      />
+                    </FormattedField>
                   </div>
                 )}
 
@@ -1107,28 +1128,30 @@ export default function VisualBlockEditor({
                       }
                       className="mt-1.5 h-4 w-4 rounded border-zinc-300 dark:border-zinc-600 text-indigo-600 focus:ring-indigo-500 cursor-pointer accent-indigo-600"
                     />
-                    <textarea
-                      ref={(el) => {
-                        inputRefs.current[block.id] = el;
-                        syncTextareaHeight(el);
-                      }}
-                      rows={1}
-                      value={block.text}
-                      disabled={readOnly}
-                      spellCheck={spellCheck}
-                      placeholder="To-do item"
-                      onFocus={() => setFocusedBlockId(block.id)}
-                      onChange={(e) => {
-                        syncTextareaHeight(e.target);
-                        handleMainTextChange(block, e.target.value);
-                      }}
-                      onKeyDown={(e) => handleMainKeyDown(e, block)}
-                      className={`flex-1 resize-none overflow-hidden bg-transparent py-0.5 leading-relaxed focus:outline-none ${sizeClass} ${
-                        block.checked
-                          ? 'line-through text-zinc-400 dark:text-zinc-500'
-                          : 'text-zinc-800 dark:text-zinc-200'
-                      }`}
-                    />
+                    <FormattedField onOpenWikiLink={onOpenWikiLink}>
+                      <textarea
+                        ref={(el) => {
+                          inputRefs.current[block.id] = el;
+                          syncTextareaHeight(el);
+                        }}
+                        rows={1}
+                        value={block.text}
+                        disabled={readOnly}
+                        spellCheck={spellCheck}
+                        placeholder="To-do item"
+                        onFocus={() => setFocusedBlockId(block.id)}
+                        onChange={(e) => {
+                          syncTextareaHeight(e.target);
+                          handleMainTextChange(block, e.target.value);
+                        }}
+                        onKeyDown={(e) => handleMainKeyDown(e, block)}
+                        className={`flex-1 resize-none overflow-hidden bg-transparent py-0.5 leading-relaxed focus:outline-none ${sizeClass} ${
+                          block.checked
+                            ? 'line-through text-zinc-400 dark:text-zinc-500'
+                            : 'text-zinc-800 dark:text-zinc-200'
+                        }`}
+                      />
+                    </FormattedField>
                   </div>
                 )}
 
@@ -1148,32 +1171,36 @@ export default function VisualBlockEditor({
                           <ChevronRightIcon size={15} />
                         )}
                       </button>
-                      <input
-                        type="text"
-                        value={block.text}
-                        disabled={readOnly}
-                        placeholder="Toggle title..."
-                        onChange={(e) =>
-                          updateBlock(block.id, { text: e.target.value })
-                        }
-                        className="flex-1 bg-transparent text-xs font-semibold text-zinc-900 dark:text-zinc-100 focus:outline-none"
-                      />
+                      <FormattedField onOpenWikiLink={onOpenWikiLink}>
+                        <input
+                          type="text"
+                          value={block.text}
+                          disabled={readOnly}
+                          placeholder="Toggle title..."
+                          onChange={(e) =>
+                            updateBlock(block.id, { text: e.target.value })
+                          }
+                          className="flex-1 bg-transparent text-xs font-semibold text-zinc-900 dark:text-zinc-100 focus:outline-none"
+                        />
+                      </FormattedField>
                     </div>
                     {(block.open ?? true) && (
                       <div className="px-4 py-2 border-t border-zinc-200/70 dark:border-zinc-800/70 bg-white/80 dark:bg-[#0f1117]/70">
-                        <textarea
-                          ref={(el) => syncTextareaHeight(el)}
-                          rows={2}
-                          value={block.body ?? ''}
-                          disabled={readOnly}
-                          spellCheck={spellCheck}
-                          placeholder="Write details hidden inside this toggle..."
-                          onChange={(e) => {
-                            syncTextareaHeight(e.target);
-                            updateBlock(block.id, { body: e.target.value });
-                          }}
-                          className="w-full resize-none overflow-hidden bg-transparent text-xs leading-relaxed text-zinc-700 dark:text-zinc-300 placeholder:text-zinc-400 focus:outline-none"
-                        />
+                        <FormattedField onOpenWikiLink={onOpenWikiLink}>
+                          <textarea
+                            ref={(el) => syncTextareaHeight(el)}
+                            rows={2}
+                            value={block.body ?? ''}
+                            disabled={readOnly}
+                            spellCheck={spellCheck}
+                            placeholder="Write details hidden inside this toggle..."
+                            onChange={(e) => {
+                              syncTextareaHeight(e.target);
+                              updateBlock(block.id, { body: e.target.value });
+                            }}
+                            className="w-full resize-none overflow-hidden bg-transparent text-xs leading-relaxed text-zinc-700 dark:text-zinc-300 placeholder:text-zinc-400 focus:outline-none"
+                          />
+                        </FormattedField>
                       </div>
                     )}
                   </div>
@@ -1192,16 +1219,18 @@ export default function VisualBlockEditor({
                         }`}
                       >
                         {calloutStyles[block.variant || 'info'].icon}
-                        <input
-                          type="text"
-                          value={block.text}
-                          disabled={readOnly}
-                          placeholder="Callout title"
-                          onChange={(e) =>
-                            updateBlock(block.id, { text: e.target.value })
-                          }
-                          className="flex-1 bg-transparent text-xs font-semibold focus:outline-none"
-                        />
+                        <FormattedField onOpenWikiLink={onOpenWikiLink}>
+                          <input
+                            type="text"
+                            value={block.text}
+                            disabled={readOnly}
+                            placeholder="Callout title"
+                            onChange={(e) =>
+                              updateBlock(block.id, { text: e.target.value })
+                            }
+                            className="flex-1 bg-transparent text-xs font-semibold focus:outline-none"
+                          />
+                        </FormattedField>
                       </div>
                       {!readOnly && (
                         <button
@@ -1217,41 +1246,45 @@ export default function VisualBlockEditor({
                         </button>
                       )}
                     </div>
-                    <textarea
-                      ref={(el) => syncTextareaHeight(el)}
-                      rows={1}
-                      value={block.body ?? ''}
-                      disabled={readOnly}
-                      spellCheck={spellCheck}
-                      placeholder="Write highlighted note content..."
-                      onChange={(e) => {
-                        syncTextareaHeight(e.target);
-                        updateBlock(block.id, { body: e.target.value });
-                      }}
-                      className="w-full resize-none overflow-hidden bg-transparent text-xs leading-relaxed text-zinc-700 dark:text-zinc-300 placeholder:text-zinc-400 focus:outline-none"
-                    />
+                    <FormattedField onOpenWikiLink={onOpenWikiLink}>
+                      <textarea
+                        ref={(el) => syncTextareaHeight(el)}
+                        rows={1}
+                        value={block.body ?? ''}
+                        disabled={readOnly}
+                        spellCheck={spellCheck}
+                        placeholder="Write highlighted note content..."
+                        onChange={(e) => {
+                          syncTextareaHeight(e.target);
+                          updateBlock(block.id, { body: e.target.value });
+                        }}
+                        className="w-full resize-none overflow-hidden bg-transparent text-xs leading-relaxed text-zinc-700 dark:text-zinc-300 placeholder:text-zinc-400 focus:outline-none"
+                      />
+                    </FormattedField>
                   </div>
                 )}
 
                 {block.type === 'quote' && (
                   <div className="my-1 pl-3.5 border-l-2 border-indigo-500/70 bg-zinc-50/70 dark:bg-zinc-900/40 py-1.5 pr-3 rounded-r">
-                    <textarea
-                      ref={(el) => {
-                        inputRefs.current[block.id] = el;
-                        syncTextareaHeight(el);
-                      }}
-                      rows={1}
-                      value={block.text}
-                      disabled={readOnly}
-                      spellCheck={spellCheck}
-                      placeholder="Quote..."
-                      onChange={(e) => {
-                        syncTextareaHeight(e.target);
-                        updateBlock(block.id, { text: e.target.value });
-                      }}
-                      onKeyDown={(e) => handleMainKeyDown(e, block)}
-                      className={`w-full resize-none overflow-hidden bg-transparent italic leading-relaxed text-zinc-600 dark:text-zinc-300 placeholder:text-zinc-400 focus:outline-none ${sizeClass}`}
-                    />
+                    <FormattedField onOpenWikiLink={onOpenWikiLink}>
+                      <textarea
+                        ref={(el) => {
+                          inputRefs.current[block.id] = el;
+                          syncTextareaHeight(el);
+                        }}
+                        rows={1}
+                        value={block.text}
+                        disabled={readOnly}
+                        spellCheck={spellCheck}
+                        placeholder="Quote..."
+                        onChange={(e) => {
+                          syncTextareaHeight(e.target);
+                          updateBlock(block.id, { text: e.target.value });
+                        }}
+                        onKeyDown={(e) => handleMainKeyDown(e, block)}
+                        className={`w-full resize-none overflow-hidden bg-transparent italic leading-relaxed text-zinc-600 dark:text-zinc-300 placeholder:text-zinc-400 focus:outline-none ${sizeClass}`}
+                      />
+                    </FormattedField>
                   </div>
                 )}
 
@@ -1318,16 +1351,18 @@ export default function VisualBlockEditor({
                           className="max-h-96 rounded-lg border border-zinc-200/80 dark:border-zinc-800 object-contain"
                         />
                         <div className="flex items-center justify-between gap-2">
-                          <input
-                            type="text"
-                            value={block.text}
-                            disabled={readOnly}
-                            onChange={(e) =>
-                              updateBlock(block.id, { text: e.target.value })
-                            }
-                            placeholder="Add image caption..."
-                            className="flex-1 bg-transparent text-xs text-zinc-500 dark:text-zinc-400 focus:outline-none"
-                          />
+                          <FormattedField onOpenWikiLink={onOpenWikiLink}>
+                            <input
+                              type="text"
+                              value={block.text}
+                              disabled={readOnly}
+                              onChange={(e) =>
+                                updateBlock(block.id, { text: e.target.value })
+                              }
+                              placeholder="Add image caption..."
+                              className="flex-1 bg-transparent text-xs text-zinc-500 dark:text-zinc-400 focus:outline-none"
+                            />
+                          </FormattedField>
                           {!readOnly && (
                             <button
                               type="button"
@@ -1425,6 +1460,7 @@ export default function VisualBlockEditor({
 
                 {block.type === 'table' && (
                   <VisualTableBlock
+                    onOpenWikiLink={onOpenWikiLink}
                     block={block}
                     readOnly={readOnly}
                     spellCheck={spellCheck}

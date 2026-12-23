@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useEscape } from '../../hooks/useEscape';
 import toast from 'react-hot-toast';
 import type { Note } from '../../types';
 import { getTodayDateKey, type FlashcardItem } from '../../types/workspace';
@@ -98,16 +99,7 @@ function SmartFlashcardsDialog({
   );
   const [addedCount, setAddedCount] = useState<number | null>(null);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  useEscape(onClose);
 
   const counts = useMemo(() => {
     let newTotal = 0;

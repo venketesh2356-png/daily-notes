@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useEscape } from '../../hooks/useEscape';
 import toast from 'react-hot-toast';
 import type { Note } from '../../types';
 import type {
@@ -85,13 +86,7 @@ export default function WeeklyReviewModal({
   const [copied, setCopied] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  useEscape(onClose);
 
   const review = useMemo(
     () =>

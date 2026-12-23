@@ -1,3 +1,4 @@
+import { useEscape } from '../../hooks/useEscape';
 import toast from 'react-hot-toast';
 import { useUIStore } from '../../store/uiStore';
 import type {
@@ -95,6 +96,8 @@ export default function AppearanceStudioModal({
     setEditorWidth,
     resetAppearance,
   } = useUIStore();
+
+  useEscape(onClose, open);
 
   if (!open) return null;
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useEscape } from '../../hooks/useEscape';
 import toast from 'react-hot-toast';
 import { sharesApi, type NoteShareStatus } from '../../api/shares';
 import {
@@ -34,6 +35,7 @@ export default function ShareNoteModal({
   const [expiryChoice, setExpiryChoice] = useState<ExpiryChoice>('never');
   const [passwordInput, setPasswordInput] = useState('');
   const [error, setError] = useState<string | null>(null);
+  useEscape(onClose);
 
   useEffect(() => {
     let cancelled = false;

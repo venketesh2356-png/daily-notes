@@ -2316,6 +2316,7 @@ export default function NoteEditorPane({
           />
         ) : !isReadOnly && editorMode === 'visual' ? (
           <VisualBlockEditor
+            onOpenWikiLink={onOpenOrCreateWikiLink}
             key={`${note.id}-visual-${visualSyncTick}`}
             initialMarkdown={activeContent}
             readOnly={isReadOnly}

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useEscape } from '../../hooks/useEscape';
 import {
   getNoteTemplates,
   type NoteTemplate,
@@ -40,6 +41,8 @@ export default function TemplateGalleryModal({
   const [category, setCategory] = useState<'All' | TemplateCategory>('All');
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string>('daily-journal');
+
+  useEscape(onClose, open);
 
   if (!open) return null;
 

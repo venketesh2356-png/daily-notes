@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useEscape } from '../../hooks/useEscape';
 import toast from 'react-hot-toast';
 import { filesApi } from '../../api/files';
 import { uploadsApi } from '../../api/uploads';
@@ -164,23 +165,13 @@ export default function ShareCaptureModal({
     };
   }, [files]);
 
-  // Escape closes modal cleanly
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !submitting) {
-        void clearPendingShare();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose, submitting]);
 
   const handleDismiss = () => {
     if (submitting) return;
     void clearPendingShare();
     onClose();
   };
+  useEscape(handleDismiss);
 
   const buildNoteBody = async (): Promise<string> => {
     const parts: string[] = [];
