@@ -22,7 +22,8 @@ export default function BacklinksPanel({
 }: BacklinksPanelProps) {
   const [collapsed, setCollapsed] = useState(false);
 
-  const { incoming, outgoing } = useMemo(() => {
+  // Reads the text of every note, so it does not run again on each key press.
+  const { incoming, titleSet } = useMemo(() => {
     const currentTitleLower = (currentNote.title || '').trim().toLowerCase();
 
     // Incoming backlinks: other notes containing [[currentNote.title]]
@@ -37,12 +38,16 @@ export default function BacklinksPanel({
       }
     }
 
-    // Outgoing [[Wiki-Links]] inside current note content
-    const outgoingTitles: { title: string; exists: boolean }[] = [];
-    const seen = new Set<string>();
-    const titleSet = new Set(
+    const titles = new Set(
       allNotes.map((n) => n.title.trim().toLowerCase()).filter(Boolean)
     );
+    return { incoming: incomingMatches, titleSet: titles };
+  }, [currentNote.id, currentNote.title, allNotes]);
+
+  // Outgoing [[Wiki-Links]] inside current note content
+  const outgoing = useMemo(() => {
+    const outgoingTitles: { title: string; exists: boolean }[] = [];
+    const seen = new Set<string>();
     const regex = /\[\[([^\]\n]+)\]\]/g;
     let match: RegExpExecArray | null;
     while ((match = regex.exec(content)) !== null) {
@@ -53,8 +58,8 @@ export default function BacklinksPanel({
       outgoingTitles.push({ title: raw, exists: titleSet.has(key) });
     }
 
-    return { incoming: incomingMatches, outgoing: outgoingTitles };
-  }, [currentNote.id, currentNote.title, content, allNotes]);
+    return outgoingTitles;
+  }, [content, titleSet]);
 
   if (incoming.length === 0 && outgoing.length === 0) {
     return null;

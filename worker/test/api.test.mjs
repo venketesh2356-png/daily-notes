@@ -463,6 +463,18 @@ describe('saving notes', () => {
     assert.equal((await api('GET', '/notes?view=today&from=x&to=y', { token })).status, 200);
   });
 
+  test('pages of a long list neither repeat nor skip notes', async () => {
+    const { token } = await newUser();
+    for (let i = 0; i < 25; i++) await newNote(token, { title: 'Same title' });
+    const ids = [];
+    for (const page of [1, 2, 3, 4]) {
+      const res = await api('GET', `/notes?sort=title&limit=10&page=${page}`, { token });
+      ids.push(...res.body.map((n) => n.id));
+    }
+    assert.equal(ids.length, 25);
+    assert.deepEqual(ids, [...new Set(ids)].sort((a, b) => b - a));
+  });
+
   test('a restored note keeps its times and stays archived or in Trash', async () => {
     const { token } = await newUser();
     const times = { createdAt: '2024-01-02T03:04:05.678Z', updatedAt: '2024-02-02T00:00:00.000Z' };

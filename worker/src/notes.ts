@@ -590,6 +590,9 @@ export async function handleListNotes(
       break;
   }
 
+  // Without a tie-breaker, notes that sort equally could repeat or go missing between pages.
+  orderParts.push(`n."id" DESC`);
+
   const sql = `SELECT n.* FROM "Note" n WHERE ${conditions.join(" AND ")} ORDER BY ${orderParts.join(", ")} LIMIT ? OFFSET ?`;
   binds.push(limit, offset);
 

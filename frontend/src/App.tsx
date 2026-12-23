@@ -8,11 +8,12 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { CancelledError, useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { authApi } from './api/auth';
 import { foldersApi } from './api/folders';
 import { notesApi } from './api/notes';
+import { ALL_NOTES, joinOlder } from './utils/paging';
 import type { CreateNotePayload, GetNotesParams, UpdateNotePayload } from './api/notes';
 import { remindersApi } from './api/reminders';
 import { tagsApi } from './api/tags';
@@ -120,6 +121,11 @@ const TemplateGalleryModal = lazy(() => import('./components/workspace/TemplateG
 const ToolGuideModal = lazy(() => import('./components/ui/ToolGuideModal'));
 const VaultView = lazy(() => import('./components/workspace/VaultView'));
 const WorkToolkitView = lazy(() => import('./components/workspace/WorkToolkitView'));
+
+const LIST_START = 150;
+const NO_NOTES: Note[] = [];
+// Not under 'notes', which is refreshed after every save.
+const EVERY_NOTE_KEY = ['every-note'];
 
 export default function App() {
   const queryClient = useQueryClient();
@@ -488,7 +494,6 @@ export default function App() {
   const notesQueryParams = useMemo<GetNotesParams>(() => {
     const params: GetNotesParams = {
       sort: sortBy,
-      limit: 150,
     };
     if (searchQuery.trim()) {
       params.search = searchQuery.trim();
@@ -511,24 +516,83 @@ export default function App() {
 
   const isOsFullView = checkIsOsFullView(activeView);
 
+  // Lists start with the newest notes. Scrolling down raises the limit.
+  const listKey = JSON.stringify(notesQueryParams);
+  const [listLimit, setListLimit] = useState({ key: listKey, limit: LIST_START });
+  const limitNow = listLimit.key === listKey ? listLimit.limit : LIST_START;
+  const limitRef = useRef(listLimit);
+  const [olderStatus, setOlderStatus] = useState<{
+    key: string;
+    status: 'loading' | 'failed';
+  } | null>(null);
+
   const { data: notes = [], isLoading: notesLoading } = useQuery({
     queryKey: ['notes', notesQueryParams],
-    queryFn: () =>
-      withOfflineCache(`notes:${JSON.stringify(notesQueryParams)}`, () =>
-        notesApi.getNotes(notesQueryParams)
-      ),
+    queryFn: async () => {
+      const limit =
+        limitRef.current.key === listKey ? limitRef.current.limit : LIST_START;
+      let fromServer = false;
+      const list = await withOfflineCache(`notes:${listKey}`, async () => {
+        const live = await notesApi.getNotes({ ...notesQueryParams, limit });
+        fromServer = true;
+        return live;
+      });
+      // A saved copy may be shorter, which would look like the end of the list.
+      if (!fromServer && limit > LIST_START) throw new Error('Older notes not loaded');
+      return list;
+    },
     enabled: isAuthenticated && !isOsFullView,
   });
 
+  const olderNotes = olderStatus?.key === listKey ? olderStatus.status : 'idle';
+  const hasOlderNotes = olderNotes !== 'idle' || notes.length >= limitNow;
+
+  const handleLoadOlderNotes = async () => {
+    if (olderNotes === 'loading') return;
+    const limit =
+      olderNotes === 'failed' ? limitNow : Math.max(limitNow, notes.length) * 2;
+    limitRef.current = { key: listKey, limit };
+    setListLimit(limitRef.current);
+    setOlderStatus({ key: listKey, status: 'loading' });
+    let failed = false;
+    try {
+      await queryClient.refetchQueries(
+        { queryKey: ['notes', notesQueryParams], exact: true },
+        { throwOnError: true }
+      );
+    } catch (err) {
+      failed = !(err instanceof CancelledError);
+    }
+    setOlderStatus((now) =>
+      now?.key !== listKey ? now : failed ? { key: listKey, status: 'failed' } : null
+    );
+  };
+
   // Also fetch recent active notes (including HTML files) for Command Palette & Hub
-  const { data: allActiveNotes = [] } = useQuery({
+  const { data: newestNotes = NO_NOTES } = useQuery({
     queryKey: ['notes', 'palette'],
     queryFn: () =>
       withOfflineCache('notes:palette', () =>
-        notesApi.getNotes({ view: 'all', includeHtml: true, limit: 150 })
+        notesApi.getNotes({ view: 'all', includeHtml: true, limit: LIST_START })
       ),
     enabled: isAuthenticated,
   });
+
+  // The rest, so links, search and the graph know every note. Saving a note does
+  // not download these again: an edited note is among the newest.
+  const { data: everyNote = NO_NOTES } = useQuery({
+    queryKey: EVERY_NOTE_KEY,
+    queryFn: () =>
+      withOfflineCache('notes:every', () =>
+        notesApi.getNotes({ view: 'all', includeHtml: true, limit: ALL_NOTES })
+      ),
+    enabled: isAuthenticated && newestNotes.length >= LIST_START,
+  });
+
+  const allActiveNotes = useMemo(
+    () => joinOlder(newestNotes, everyNote),
+    [newestNotes, everyNote]
+  );
 
   const recentRegularNotes = useMemo(
     () => allActiveNotes.filter((n) => !isHtmlDocument(n.content)),
@@ -632,7 +696,22 @@ export default function App() {
     tags,
   ]);
 
+  /** After saving a note: refresh the lists and update our copy of that note. */
+  const refreshAfterSave = useCallback(async (saved: Note) => {
+    queryClient.setQueryData<Note[]>(EVERY_NOTE_KEY, (old) => {
+      if (!old) return old;
+      const others = old.filter((n) => n.id !== saved.id);
+      return saved.isArchived || saved.isTrashed ? others : [saved, ...others];
+    });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['notes'] }),
+      queryClient.invalidateQueries({ queryKey: ['folders'] }),
+      queryClient.invalidateQueries({ queryKey: ['tags'] }),
+    ]);
+  }, [queryClient]);
+
   const invalidateWorkspace = useCallback(async () => {
+    void queryClient.invalidateQueries({ queryKey: EVERY_NOTE_KEY });
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['notes'] }),
       queryClient.invalidateQueries({ queryKey: ['folders'] }),
@@ -907,6 +986,7 @@ export default function App() {
       queryClient.setQueriesData({ queryKey: ['notes'] }, (old: unknown) =>
         Array.isArray(old) ? old.map((item) => patchNote(item as Note)) : old
       );
+      queryClient.setQueryData<Note[]>(EVERY_NOTE_KEY, (old) => old?.map(patchNote));
     },
     [queryClient]
   );
@@ -935,7 +1015,7 @@ export default function App() {
           : old
       );
       void offlineCacheSet(`note:${id}`, updated);
-      void invalidateWorkspace();
+      void refreshAfterSave(updated);
       return updated;
     } catch (err) {
       if (getConflict(err)) throw err;
@@ -959,9 +1039,9 @@ export default function App() {
           : old
       );
       void offlineCacheSet(`note:${updated.id}`, updated);
-      void invalidateWorkspace();
+      void refreshAfterSave(updated);
     },
-    [queryClient, invalidateWorkspace]
+    [queryClient, refreshAfterSave]
   );
 
   const handleDuplicateNote = async (id: number) => {
@@ -1220,9 +1300,19 @@ export default function App() {
     const targetTitle = rawTitle.trim();
     if (!targetTitle) return;
     const targetLower = targetTitle.toLowerCase();
-    const existing =
-      allActiveNotes.find((n) => n.title.trim().toLowerCase() === targetLower) ??
-      notes.find((n) => n.title.trim().toLowerCase() === targetLower);
+    const isTarget = (n: Note) => n.title.trim().toLowerCase() === targetLower;
+    let existing = allActiveNotes.find(isTarget) ?? notes.find(isTarget);
+    if (!existing && navigator.onLine) {
+      // Ask the server too, so a link never makes a second copy of a note.
+      const found = await notesApi
+        .getNotes({ view: 'all', includeHtml: true, search: targetTitle, limit: ALL_NOTES })
+        .catch(() => null);
+      if (!found) {
+        toast.error('Could not look up that note. Please try again.');
+        return;
+      }
+      existing = found.find(isTarget);
+    }
 
     if (existing) {
       const targetIsHtml = isHtmlDocument(existing.content);
@@ -1585,6 +1675,9 @@ export default function App() {
                 folders={folders}
                 tags={tags}
                 loading={notesLoading}
+                hasOlder={hasOlderNotes}
+                olderStatus={olderNotes}
+                onLoadOlder={() => void handleLoadOlderNotes()}
                 onSelectNote={(id) => setSelectedNoteId(id)}
                 onCreateNote={() => void handleCreateNote()}
                 onCreateTodayJournal={() =>

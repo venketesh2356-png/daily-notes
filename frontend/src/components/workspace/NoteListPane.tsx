@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useUIStore } from '../../store/uiStore';
 import type { Folder, Note, SortOption, Tag } from '../../types';
 import { formatRelativeTime, stripMarkdown } from '../../utils/templates';
@@ -31,6 +31,9 @@ interface NoteListPaneProps {
   folders: Folder[];
   tags: Tag[];
   loading: boolean;
+  hasOlder: boolean;
+  olderStatus: 'idle' | 'loading' | 'failed';
+  onLoadOlder: () => void;
   onSelectNote: (id: number) => void;
   onCreateNote: () => void;
   onCreateTodayJournal?: () => void;
@@ -44,12 +47,58 @@ interface NoteListPaneProps {
   onEmptyTrash: () => void;
 }
 
+/** Sits at the end of the list and loads older notes when scrolled into view. */
+function OlderNotes({
+  status,
+  onLoad,
+}: {
+  status: NoteListPaneProps['olderStatus'];
+  onLoad: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || status !== 'idle') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) onLoad();
+      },
+      { root: el.parentElement, rootMargin: '400px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [status, onLoad]);
+
+  return (
+    <div ref={ref} className="py-3 text-center text-xs text-zinc-500 dark:text-zinc-400">
+      {status === 'failed' ? (
+        <>
+          <p className="mb-2">Older notes could not be loaded.</p>
+          <button
+            type="button"
+            onClick={onLoad}
+            className="px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+          >
+            Try again
+          </button>
+        </>
+      ) : (
+        'Loading older notes…'
+      )}
+    </div>
+  );
+}
+
 export default function NoteListPane({
   notes,
   allNotes = [],
   folders,
   tags,
   loading,
+  hasOlder,
+  olderStatus,
+  onLoadOlder,
   onSelectNote,
   onCreateNote,
   onCreateTodayJournal,
@@ -339,7 +388,8 @@ export default function NoteListPane({
           <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 truncate">
             {getHeaderTitle()}
           </h2>
-          <span className="text-xs text-zinc-400 tabular-nums">({filteredNotes.length})</span>
+          <span className="text-xs text-zinc-400 tabular-nums">({filteredNotes.length}
+            {hasOlder && '+'})</span>
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
@@ -522,7 +572,7 @@ export default function NoteListPane({
               />
             ))}
           </div>
-        ) : filteredNotes.length === 0 ? (
+        ) : filteredNotes.length === 0 && !hasOlder ? (
           <div className="px-4 py-12 text-center">
             <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-3">
               {searchQuery || hasActiveFilters
@@ -622,6 +672,9 @@ export default function NoteListPane({
               </div>
             )}
           </>
+        )}
+        {!loading && hasOlder && (
+          <OlderNotes status={olderStatus} onLoad={onLoadOlder} />
         )}
       </div>
     </section>

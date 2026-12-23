@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { ALL_NOTES } from '../../utils/paging';
 import { notesApi } from '../../api/notes';
 import { useUIStore } from '../../store/uiStore';
 import type { Folder, Note, Tag } from '../../types';
@@ -126,7 +127,7 @@ export default function KeywordSearchView({
         view: 'all',
         includeHtml: true,
         search: debouncedQuery,
-        limit: 200,
+        limit: ALL_NOTES,
       }),
     enabled: hasServerQuery,
     staleTime: 30_000,
@@ -140,7 +141,7 @@ export default function KeywordSearchView({
           view: 'archived',
           includeHtml: true,
           search: debouncedQuery,
-          limit: 200,
+          limit: ALL_NOTES,
         }),
       enabled: hasServerQuery && includeArchived,
       staleTime: 30_000,

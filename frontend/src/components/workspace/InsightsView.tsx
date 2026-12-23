@@ -1,5 +1,6 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { ALL_NOTES } from '../../utils/paging';
 import { notesApi } from '../../api/notes';
 import { useCloudModule } from '../../hooks/useCloudModule';
 import { useUIStore } from '../../store/uiStore';
@@ -91,12 +92,12 @@ export default function InsightsView({
 
   const { data: activeNotes = [], isLoading: loadingActive } = useQuery({
     queryKey: ['notes', 'insights', 'all'],
-    queryFn: () => notesApi.getNotes({ view: 'all', limit: 200 }),
+    queryFn: () => notesApi.getNotes({ view: 'all', limit: ALL_NOTES }),
   });
 
   const { data: archivedNotes = [], isLoading: loadingArchived } = useQuery({
     queryKey: ['notes', 'insights', 'archived'],
-    queryFn: () => notesApi.getNotes({ view: 'archived', limit: 200 }),
+    queryFn: () => notesApi.getNotes({ view: 'archived', limit: ALL_NOTES }),
     enabled: includeArchived,
   });
 

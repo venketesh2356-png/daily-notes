@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { ALL_NOTES } from '../../utils/paging';
 import { notesApi } from '../../api/notes';
 import { useUIStore } from '../../store/uiStore';
 import { ToolGuideButton } from '../ui/ToolGuide';
@@ -40,7 +41,7 @@ export default function CalendarView({
 
   const { data: monthNotes = [], isLoading } = useQuery({
     queryKey: ['notes', 'calendar', monthKey],
-    queryFn: () => notesApi.getNotes({ month: monthKey, limit: 200 }),
+    queryFn: () => notesApi.getNotes({ month: monthKey, limit: ALL_NOTES }),
   });
 
   const notesByDay = useMemo(() => {

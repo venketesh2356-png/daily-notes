@@ -125,7 +125,8 @@ function computeDeterministicLayout(
     }
   }
 
-  const iterations = 120;
+  // Each round compares every pair, so do fewer rounds for a big graph.
+  const iterations = Math.max(25, Math.min(120, Math.round(120 * (400 / count) ** 2)));
   const repulsionK = 6800;
   const gravityK = 0.018;
   const damping = 0.82;

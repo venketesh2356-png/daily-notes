@@ -1,4 +1,5 @@
 import { localDayRange, localMonthRange } from '../utils/dayRange';
+import { fetchPages } from '../utils/paging';
 import client from './client';
 import type {
   ChecklistItem,
@@ -87,8 +88,11 @@ export const notesApi = {
           includeHtml: params.includeHtml ? '1' : undefined,
         }
       : undefined;
-    const res = await client.get<Note[]>('/notes', { params: queryParams });
-    return res.data;
+    const get = async (paging?: { page: number; limit: number }) =>
+      (await client.get<Note[]>('/notes', { params: { ...queryParams, ...paging } }))
+        .data;
+    if (params?.limit === undefined) return get();
+    return fetchPages(params.limit, (page, limit) => get({ page, limit }));
   },
 
   getNoteById: async (id: number): Promise<Note> => {
