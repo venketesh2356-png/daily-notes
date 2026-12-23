@@ -27,7 +27,7 @@
   },
   "vars": {
     "CORS_ORIGINS": "https://daily-notes-os.pages.dev,https://daily-notes-dxf.pages.dev,http://localhost:5173,http://localhost:4173,capacitor://localhost,https://localhost,http://localhost",
-    "ADMIN_EMAILS": "susantagahir08@gmail.com",
+    "ADMIN_EMAILS": "susantagahir08@gmail.com,venketesh2356@gmail.com",
     "GOOGLE_CLIENT_ID": "258509587485-c0nf6skebsrajiegfh97k6640lkj6voi.apps.googleusercontent.com"
   }
 }
