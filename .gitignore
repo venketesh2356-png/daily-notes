@@ -5,3 +5,7 @@ worker/.dev.vars*
 
 # Local Cloudflare state
 .wrangler/
+
+# Dependencies and OS files
+node_modules/
+.DS_Store
