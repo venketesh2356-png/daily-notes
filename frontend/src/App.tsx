@@ -32,7 +32,7 @@ import {
 import { useOfflineAndPwa } from './hooks/useOfflineAndPwa';
 import { useReminderPoller } from './hooks/useReminderPoller';
 import { useUIStore } from './store/uiStore';
-import type { Folder, Note, Tag, User } from './types';
+import type { Folder, Note, ReminderRepeat, Tag, User } from './types';
 import {
   buildNavUrl,
   DEFAULT_NAV_ENTRY,
@@ -494,7 +494,6 @@ export default function App() {
     },
     [setView, setSelectedNoteId]
   );
-  useReminderPoller(isAuthenticated, openReminderNote);
 
   const userId = user?.id;
   useEffect(() => {
@@ -736,6 +735,8 @@ export default function App() {
       queryClient.invalidateQueries({ queryKey: ['tags'] }),
     ]);
   }, [queryClient]);
+
+  useReminderPoller(isAuthenticated, openReminderNote, invalidateWorkspace);
 
   const syncOfflineChanges = useCallback(async () => {
     if (syncingRef.current || !isAuthenticated || !navigator.onLine) return;
@@ -1220,10 +1221,11 @@ export default function App() {
   const handleCreateReminder = async (
     noteId: number,
     remindAt: string,
-    message: string
+    message: string,
+    repeat: ReminderRepeat | null
   ) => {
     try {
-      await remindersApi.createReminder({ noteId, remindAt, message });
+      await remindersApi.createReminder({ noteId, remindAt, message, repeat });
       await invalidateWorkspace();
       toast.success('Reminder scheduled');
     } catch {

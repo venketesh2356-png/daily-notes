@@ -276,6 +276,8 @@ interface ReminderRow {
   noteId: number;
   remindAt: string;
   message: string;
+  repeat: string | null;
+  repeatFrom: string | null;
   fired: number;
   createdAt: string;
 }

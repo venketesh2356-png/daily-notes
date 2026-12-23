@@ -811,6 +811,48 @@ describe('reminder notifications', () => {
     for (const d of [d1, d2, d3]) assert.equal(d.messages().length, 1);
   });
 
+  test('a repeating reminder arrives each time until it is deleted', async () => {
+    const { token } = await newUser();
+    const device = server.newDevice();
+    await turnOn(token, device);
+    const note = await newNote(token);
+    const day = 24 * 60;
+    const at = (iso) => new Date(iso).getTime();
+    const list = async () => (await api('GET', '/reminders', { token })).body;
+    const make = (body) => api('POST', '/reminders', { token, body: { noteId: note.id, ...body } });
+
+    assert.equal((await make({ remindAt: ago(-5), repeat: 'hourly', timeZone: 'UTC' })).status, 400);
+    assert.equal((await make({ remindAt: ago(-5), repeat: 'daily', timeZone: 'Mars/Base' })).status, 400);
+    assert.equal((await make({ remindAt: 'soon' })).status, 400);
+
+    const first = ago(day + 1).replace(/\.\d+Z$/, '.000Z');
+    const made = await make({ remindAt: first, repeat: 'daily', timeZone: 'Asia/Kolkata', message: 'Pill' });
+    assert.equal(made.status, 201);
+    const { id } = made.body;
+    assert.equal(at(made.body.remindAt), at(first) + 2 * day * 60_000); // times gone by are skipped
+
+    // Yesterday's time went by without being dismissed, and today's is a minute ago.
+    const goBack = () => server.sql(
+      `UPDATE "Reminder" SET "remindAt" = '${first}', "nextAt" = '${ago(1)}',
+       "notifiedAt" = '${first}' WHERE "id" = ${Number(id)}`
+    );
+    await goBack();
+    await server.everyMinute();
+    await server.everyMinute();
+    assert.deepEqual(device.messages().map((m) => m.body), ['Pill']);
+    assert.equal(at((await list())[0].remindAt), at(first) + day * 60_000);
+
+    // Dismissing moves it to tomorrow; doing so twice does not skip a day.
+    for (let i = 0; i < 2; i++) await api('POST', `/reminders/${id}/acknowledge`, { token });
+    const [next] = await list();
+    assert.equal(at(next.remindAt), at(first) + 2 * day * 60_000);
+    assert.equal(next.repeat, 'daily');
+
+    await api('DELETE', `/reminders/${id}`, { token });
+    await server.everyMinute();
+    assert.equal(device.messages().length, 1);
+  });
+
   test('only real push services are accepted', async () => {
     const { token } = await newUser();
     const { keys } = server.newDevice().subscription;

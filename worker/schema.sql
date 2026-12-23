@@ -72,7 +72,12 @@ CREATE TABLE IF NOT EXISTS "Reminder" (
   "message" TEXT NOT NULL DEFAULT '',
   "fired" INTEGER NOT NULL DEFAULT 0,
   "createdAt" TEXT NOT NULL,
-  "notifiedAt" TEXT
+  "notifiedAt" TEXT,
+  -- Only for repeating reminders. "nextAt" is the time after "remindAt".
+  "repeat" TEXT,
+  "timeZone" TEXT,
+  "repeatFrom" TEXT,
+  "nextAt" TEXT
 );
 
 CREATE INDEX IF NOT EXISTS "Folder_userId_idx" ON "Folder"("userId");
@@ -83,6 +88,7 @@ CREATE INDEX IF NOT EXISTS "Note_folderId_idx" ON "Note"("folderId");
 CREATE INDEX IF NOT EXISTS "ChecklistItem_noteId_idx" ON "ChecklistItem"("noteId");
 CREATE INDEX IF NOT EXISTS "Tag_userId_idx" ON "Tag"("userId");
 CREATE INDEX IF NOT EXISTS "Reminder_remindAt_fired_idx" ON "Reminder"("remindAt", "fired");
+CREATE INDEX IF NOT EXISTS "Reminder_nextAt_idx" ON "Reminder"("nextAt") WHERE "nextAt" IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS "PushDevice" (
   "endpoint" TEXT PRIMARY KEY,

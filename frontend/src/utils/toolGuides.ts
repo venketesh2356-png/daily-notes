@@ -162,7 +162,7 @@ export const TOOL_GUIDES: ToolGuideEntry[] = [
       { name: 'Checklist & Backlinks Panel', desc: 'Bottom drawer for standalone tasks and automatic incoming/outgoing [[links]].' },
       { name: 'Daily Journal Auto-Rollover', desc: 'Opening Today creates today’s journal automatically and offers 1-click carryover of unfinished tasks from yesterday.' },
       { name: 'Time Machine (Version History)', desc: 'Auto-saves up to 25 snapshots per note, lets you save named checkpoints, inspect line-by-line diffs, and restore any past version safely.' },
-      { name: 'Reminders & Pins', desc: 'Set browser reminder alerts, pin notes to top, favorite, archive, or duplicate.' },
+      { name: 'Reminders & Pins', desc: 'Set reminders that can repeat daily, weekly or monthly, pin notes to top, favorite, archive, or duplicate.' },
     ],
     proTip: 'Type [[Note Title]] to link notes together — clicking a missing link creates that note automatically!',
     navView: 'all',

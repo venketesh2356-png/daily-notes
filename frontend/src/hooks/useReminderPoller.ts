@@ -4,9 +4,10 @@ import { remindersApi } from '../api/reminders';
 
 export function useReminderPoller(
   enabled: boolean,
-  onSelectNote?: (noteId: number) => void
+  onSelectNote?: (noteId: number) => void,
+  onDismissed?: () => Promise<void>
 ) {
-  const shownIdsRef = useRef<Set<number>>(new Set());
+  const shownIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (!enabled) {
@@ -18,8 +19,10 @@ export function useReminderPoller(
       try {
         const due = await remindersApi.getDueReminders();
         for (const rem of due) {
-          if (shownIdsRef.current.has(rem.id)) continue;
-          shownIdsRef.current.add(rem.id);
+          // A repeating reminder keeps its id, so its time tells one from the next.
+          const shown = `${rem.id} ${rem.remindAt}`;
+          if (shownIdsRef.current.has(shown)) continue;
+          shownIdsRef.current.add(shown);
 
           toast(
             (t) =>
@@ -67,6 +70,7 @@ export function useReminderPoller(
                       onClick: async () => {
                         await remindersApi.acknowledgeReminder(rem.id);
                         toast.dismiss(t.id);
+                        await onDismissed?.();
                       },
                       className:
                         'px-2 py-1 rounded bg-zinc-200 text-zinc-700 hover:bg-zinc-300',
@@ -86,5 +90,5 @@ export function useReminderPoller(
     void checkDue();
     const interval = window.setInterval(checkDue, 30000);
     return () => window.clearInterval(interval);
-  }, [enabled, onSelectNote]);
+  }, [enabled, onSelectNote, onDismissed]);
 }

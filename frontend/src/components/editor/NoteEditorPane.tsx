@@ -3,7 +3,7 @@ import toast from 'react-hot-toast';
 import { useUIStore } from '../../store/uiStore';
 import { useVoiceDictation } from '../../hooks/useVoiceDictation';
 import { uploadsApi } from '../../api/uploads';
-import type { ChecklistItem, Folder, Note, Tag } from '../../types';
+import type { ChecklistItem, Folder, Note, ReminderRepeat, Tag } from '../../types';
 import {
   exportNoteAsMarkdown,
   getNoteTemplates,
@@ -59,6 +59,7 @@ import PomodoroWidget from '../workspace/PomodoroWidget';
 import LockNoteModal from '../workspace/LockNoteModal';
 import ShareNoteModal from '../workspace/ShareNoteModal';
 import ReminderForm from './ReminderForm';
+import { REPEAT_LABELS } from '../../utils/reminderTimes';
 import ReminderAlertsSwitch from '../ui/ReminderAlertsSwitch';
 import ToggleSwitch from '../ui/ToggleSwitch';
 import ToolbarPopover from '../ui/ToolbarPopover';
@@ -167,7 +168,12 @@ interface NoteEditorPaneProps {
   onRestoreNote: (note: Note) => Promise<void>;
   onDeletePermanently: (note: Note) => Promise<void>;
   onCreateTag: (name: string, color?: string) => Promise<Tag>;
-  onCreateReminder: (noteId: number, remindAt: string, message: string) => Promise<void>;
+  onCreateReminder: (
+    noteId: number,
+    remindAt: string,
+    message: string,
+    repeat: ReminderRepeat | null
+  ) => Promise<void>;
   onDeleteReminder: (id: number) => Promise<void>;
   onCreateNote: (template?: NoteTemplate) => void;
   onOpenOrCreateWikiLink: (title: string) => void;
@@ -1367,6 +1373,11 @@ export default function NoteEditorPane({
                               <div className="font-medium text-zinc-800 dark:text-zinc-200 truncate">
                                 {new Date(rem.remindAt).toLocaleString()}
                               </div>
+                              {rem.repeat && (
+                                <div className="text-[11px] text-indigo-600 dark:text-indigo-400">
+                                  {REPEAT_LABELS[rem.repeat]}
+                                </div>
+                              )}
                               {rem.message && (
                                 <div className="text-[11px] text-zinc-500 truncate">
                                   {rem.message}
@@ -1386,8 +1397,8 @@ export default function NoteEditorPane({
                     )}
 
                     <ReminderForm
-                      onAdd={(remindAt, message) =>
-                        onCreateReminder(note.id, remindAt, message)
+                      onAdd={(remindAt, message, repeat) =>
+                        onCreateReminder(note.id, remindAt, message, repeat)
                       }
                     />
 

@@ -315,12 +315,16 @@ export async function restoreWorkspaceBackup(
       });
       notesRestored++;
       for (const r of n.reminders ?? []) {
-        if (!r.remindAt || r.fired || Date.parse(r.remindAt) <= Date.now()) continue;
+        if (!r.remindAt || r.fired) continue;
+        // The API moves a repeating one on to its next time.
+        if (!r.repeat && Date.parse(r.remindAt) <= Date.now()) continue;
         await remindersApi
           .createReminder({
             noteId: created.id,
-            remindAt: r.remindAt,
+            remindAt: (r.repeat && r.repeatFrom) || r.remindAt,
             message: r.message ?? undefined,
+            repeat: r.repeat ?? null,
+            timeZone: r.timeZone ?? undefined,
           })
           .catch(() => failedCount++);
       }

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ALL_NOTES } from '../../utils/paging';
+import { REPEAT_LABELS } from '../../utils/reminderTimes';
 import { notesApi } from '../../api/notes';
 import { useUIStore } from '../../store/uiStore';
 import { ToolGuideButton } from '../ui/ToolGuide';
@@ -300,6 +301,7 @@ export default function CalendarView({
                                 hour: '2-digit',
                                 minute: '2-digit',
                               })}
+                              {rem.repeat ? ` · ${REPEAT_LABELS[rem.repeat]}` : ''}
                               {rem.message ? ` · ${rem.message}` : ''}
                             </span>
                           </div>

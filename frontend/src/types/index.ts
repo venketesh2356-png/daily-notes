@@ -40,11 +40,17 @@ export interface ChecklistItem {
   position?: number;
 }
 
+export type ReminderRepeat = 'daily' | 'weekly' | 'monthly';
+
 export interface Reminder {
   id: number;
   noteId: number;
   remindAt: string;
   message: string;
+  repeat?: ReminderRepeat | null;
+  /** The first time of a repeating reminder. */
+  repeatFrom?: string | null;
+  timeZone?: string | null;
   fired: boolean;
   createdAt: string;
   note?: {

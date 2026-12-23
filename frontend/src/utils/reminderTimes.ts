@@ -1,3 +1,5 @@
+import type { ReminderRepeat } from '../types';
+
 const MINUTE = 60_000;
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -25,3 +27,9 @@ export function quickReminderTimes(now: Date): { label: string; at: Date }[] {
   ];
   return times.filter(({ at }) => at.getTime() - now.getTime() >= 10 * MINUTE);
 }
+
+export const REPEAT_LABELS: Record<ReminderRepeat, string> = {
+  daily: 'Every day',
+  weekly: 'Every week',
+  monthly: 'Every month',
+};

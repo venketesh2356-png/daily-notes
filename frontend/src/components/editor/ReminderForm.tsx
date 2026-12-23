@@ -1,9 +1,19 @@
 import { useState } from 'react';
 import toast from 'react-hot-toast';
-import { defaultReminderTime, quickReminderTimes, toDateAndTime } from '../../utils/reminderTimes';
+import type { ReminderRepeat } from '../../types';
+import {
+  REPEAT_LABELS,
+  defaultReminderTime,
+  quickReminderTimes,
+  toDateAndTime,
+} from '../../utils/reminderTimes';
 
 interface ReminderFormProps {
-  onAdd: (remindAtIso: string, message: string) => Promise<void>;
+  onAdd: (
+    remindAtIso: string,
+    message: string,
+    repeat: ReminderRepeat | null
+  ) => Promise<void>;
 }
 
 const FIELD =
@@ -13,6 +23,7 @@ const FIELD =
 export default function ReminderForm({ onAdd }: ReminderFormProps) {
   const [when, setWhen] = useState(() => toDateAndTime(defaultReminderTime(new Date())));
   const [quickTimes] = useState(() => quickReminderTimes(new Date()));
+  const [repeat, setRepeat] = useState<ReminderRepeat | ''>('');
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -29,8 +40,9 @@ export default function ReminderForm({ onAdd }: ReminderFormProps) {
     }
     setSaving(true);
     try {
-      await onAdd(at.toISOString(), message);
+      await onAdd(at.toISOString(), message, repeat || null);
       setMessage('');
+      setRepeat('');
       setWhen(toDateAndTime(defaultReminderTime(new Date())));
     } finally {
       setSaving(false);
@@ -80,6 +92,26 @@ export default function ReminderForm({ onAdd }: ReminderFormProps) {
           className={`mt-1 ${FIELD}`}
         />
       </label>
+      <label className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+        Repeat
+        <select
+          value={repeat}
+          onChange={(e) => setRepeat(e.target.value as ReminderRepeat | '')}
+          className={`mt-1 ${FIELD}`}
+        >
+          <option value="">Never</option>
+          {Object.entries(REPEAT_LABELS).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {repeat === 'monthly' && Number(when.date.slice(8)) > 28 && (
+        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+          In shorter months, it arrives on the last day.
+        </p>
+      )}
       <input
         type="text"
         value={message}

@@ -49,6 +49,14 @@ import {
   sendDueReminders,
   sendPush,
 } from "./push";
+import {
+  REPEATS,
+  isTimeZone,
+  moveRepeatingReminders,
+  upcoming,
+  type Repeat,
+  type Series,
+} from "./repeat";
 
 // Must match wrangler.jsonc, where the other schedule runs every minute.
 const HOURLY_CRON = "0 * * * *";
@@ -1705,6 +1713,8 @@ export default {
             noteId: r.noteId,
             remindAt: r.remindAt,
             message: r.message,
+            repeat: r.repeat,
+            repeatFrom: r.repeatFrom,
             fired: Boolean(r.fired),
             createdAt: r.createdAt,
             note: { id: r.note_id, title: r.note_title, icon: r.note_icon },
@@ -1731,6 +1741,8 @@ export default {
             noteId: r.noteId,
             remindAt: r.remindAt,
             message: r.message,
+            repeat: r.repeat,
+            repeatFrom: r.repeatFrom,
             fired: Boolean(r.fired),
             createdAt: r.createdAt,
             note: { id: r.note_id, title: r.note_title, icon: r.note_icon },
@@ -1745,10 +1757,18 @@ export default {
           noteId?: number;
           remindAt?: string;
           message?: string;
+          repeat?: Repeat | null;
+          timeZone?: string;
         }>(request);
         const noteId = Number(body.noteId);
         if (!Number.isInteger(noteId) || !body.remindAt) {
           return json({ error: "noteId and remindAt are required" }, 400, cors);
+        }
+        const first = Date.parse(body.remindAt);
+        if (Number.isNaN(first)) return json({ error: "Invalid remindAt" }, 400, cors);
+        const repeat = body.repeat ?? null;
+        if (repeat !== null && (!REPEATS.includes(repeat) || !isTimeZone(body.timeZone))) {
+          return json({ error: "Invalid repeat or timeZone" }, 400, cors);
         }
 
         const note = await env.DB.prepare(
@@ -1758,15 +1778,32 @@ export default {
           .first();
         if (!note) return json({ error: "Note not found" }, 404, cors);
 
-        const remindAtIso = new Date(body.remindAt).toISOString();
+        const firstIso = new Date(first).toISOString();
+        const series: Series | null =
+          repeat && body.timeZone
+            ? { repeat, timeZone: body.timeZone, repeatFrom: firstIso }
+            : null;
+        const times = series
+          ? upcoming(series, Date.now())
+          : { remindAt: firstIso, nextAt: null };
         const message = typeof body.message === "string" ? body.message.trim().slice(0, 300) : "";
         const now = new Date().toISOString();
 
         const insert = await env.DB.prepare(
-          `INSERT INTO "Reminder" ("noteId", "remindAt", "message", "fired", "createdAt")
-           VALUES (?, ?, ?, 0, ?)`
+          `INSERT INTO "Reminder" ("noteId", "remindAt", "message", "fired", "createdAt",
+                                   "repeat", "timeZone", "repeatFrom", "nextAt")
+           VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?)`
         )
-          .bind(noteId, remindAtIso, message, now)
+          .bind(
+            noteId,
+            times.remindAt,
+            message,
+            now,
+            series?.repeat ?? null,
+            series?.timeZone ?? null,
+            series?.repeatFrom ?? null,
+            times.nextAt
+          )
           .run();
 
         const created = await env.DB.prepare(`SELECT * FROM "Reminder" WHERE "id" = ?`)
@@ -1838,15 +1875,27 @@ export default {
       if (remAckMatch && method === "POST") {
         const remId = parseInt(remAckMatch[1], 10);
         const existing = await env.DB.prepare(
-          `SELECT r."id" FROM "Reminder" r JOIN "Note" n ON n."id" = r."noteId" WHERE r."id" = ? AND n."userId" = ?`
+          `SELECT r.* FROM "Reminder" r JOIN "Note" n ON n."id" = r."noteId" WHERE r."id" = ? AND n."userId" = ?`
         )
           .bind(remId, userId)
-          .first();
+          .first<{ remindAt: string; repeat: Repeat | null } & Omit<Series, "repeat">>();
         if (!existing) return json({ error: "Reminder not found" }, 404, cors);
 
-        await env.DB.prepare(`UPDATE "Reminder" SET "fired" = 1 WHERE "id" = ?`)
-          .bind(remId)
-          .run();
+        if (existing.repeat) {
+          // Dismissing one time of a repeating reminder moves it to the next.
+          if (Date.parse(existing.remindAt) <= Date.now()) {
+            const times = upcoming(existing as Series, Date.now());
+            await env.DB.prepare(
+              `UPDATE "Reminder" SET "remindAt" = ?, "nextAt" = ?, "notifiedAt" = NULL WHERE "id" = ?`
+            )
+              .bind(times.remindAt, times.nextAt, remId)
+              .run();
+          }
+        } else {
+          await env.DB.prepare(`UPDATE "Reminder" SET "fired" = 1 WHERE "id" = ?`)
+            .bind(remId)
+            .run();
+        }
         const updated = await env.DB.prepare(`SELECT * FROM "Reminder" WHERE "id" = ?`)
           .bind(remId)
           .first<Record<string, unknown>>();
@@ -1857,10 +1906,10 @@ export default {
       if (remIdMatch) {
         const remId = parseInt(remIdMatch[1], 10);
         const existing = await env.DB.prepare(
-          `SELECT r."id" FROM "Reminder" r JOIN "Note" n ON n."id" = r."noteId" WHERE r."id" = ? AND n."userId" = ?`
+          `SELECT r.* FROM "Reminder" r JOIN "Note" n ON n."id" = r."noteId" WHERE r."id" = ? AND n."userId" = ?`
         )
           .bind(remId, userId)
-          .first();
+          .first<{ remindAt: string; repeat: Repeat | null } & Omit<Series, "repeat">>();
         if (!existing) return json({ error: "Reminder not found" }, 404, cors);
 
         if (method === "PATCH") {
@@ -1872,8 +1921,18 @@ export default {
           const sets: string[] = [];
           const binds: unknown[] = [];
           if (body.remindAt !== undefined) {
+            const remindAt = new Date(body.remindAt).toISOString();
             sets.push(`"remindAt" = ?`, `"notifiedAt" = NULL`);
-            binds.push(new Date(body.remindAt).toISOString());
+            if (existing.repeat) {
+              const times = upcoming(
+                { ...(existing as Series), repeatFrom: remindAt },
+                Date.now()
+              );
+              sets.push(`"nextAt" = ?`, `"repeatFrom" = ?`);
+              binds.push(times.remindAt, times.nextAt, remindAt);
+            } else {
+              binds.push(remindAt);
+            }
           }
           if (typeof body.message === "string") {
             sets.push(`"message" = ?`);
@@ -2455,6 +2514,7 @@ export default {
     ctx: ExecutionContext
   ): Promise<void> {
     if (controller.cron !== HOURLY_CRON) {
+      await moveRepeatingReminders(env.DB);
       await sendDueReminders(env);
       return;
     }
@@ -2513,7 +2573,8 @@ export default {
     ctx.waitUntil(
       Promise.all([
         env.DB.prepare(
-          `UPDATE "Reminder" SET "fired" = 1 WHERE "fired" = 0 AND "remindAt" < ?`
+          `UPDATE "Reminder" SET "fired" = 1
+           WHERE "fired" = 0 AND "repeat" IS NULL AND "remindAt" < ?`
         )
           .bind(oneWeekAgo)
           .run(),

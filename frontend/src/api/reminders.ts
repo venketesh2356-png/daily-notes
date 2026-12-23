@@ -1,5 +1,5 @@
 import client from './client';
-import type { Reminder } from '../types';
+import type { Reminder, ReminderRepeat } from '../types';
 
 export const remindersApi = {
   getReminders: async (): Promise<Reminder[]> => {
@@ -16,8 +16,13 @@ export const remindersApi = {
     noteId: number;
     remindAt: string;
     message?: string;
+    repeat?: ReminderRepeat | null;
+    timeZone?: string;
   }): Promise<Reminder> => {
-    const res = await client.post<Reminder>('/reminders', data);
+    const res = await client.post<Reminder>('/reminders', {
+      ...data,
+      timeZone: data.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+    });
     return res.data;
   },
 

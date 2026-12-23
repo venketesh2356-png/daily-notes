@@ -4,7 +4,7 @@
   "description": "",
   "private": true,
   "scripts": {
-    "test": "node --test worker/test/api.test.mjs frontend/src/utils/htmlImport.test.mjs frontend/src/utils/noteSaver.test.mjs frontend/src/utils/backup.test.mjs frontend/src/utils/backupFiles.test.mjs frontend/src/utils/undo.test.mjs frontend/src/utils/paging.test.mjs frontend/src/utils/toolkit.test.mjs frontend/src/utils/reminderTimes.test.mjs",
+    "test": "node --test worker/test/api.test.mjs frontend/src/utils/htmlImport.test.mjs frontend/src/utils/noteSaver.test.mjs frontend/src/utils/backup.test.mjs frontend/src/utils/backupFiles.test.mjs frontend/src/utils/undo.test.mjs frontend/src/utils/paging.test.mjs frontend/src/utils/toolkit.test.mjs frontend/src/utils/reminderTimes.test.mjs worker/test/repeat.test.mjs",
     "db:local": "cd worker && npx wrangler d1 execute daily-notes-db --local --file=schema.sql",
     "dev": "concurrently \"cd worker && npx wrangler dev --port 8787\" \"cd frontend && npm run dev\""
   },
