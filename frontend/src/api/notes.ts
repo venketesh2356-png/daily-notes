@@ -57,6 +57,10 @@ export interface UpdateNotePayload {
   isTrashed?: boolean;
   tagIds?: number[];
   checklistItems?: ChecklistItem[];
+  /** The version this edit started from. The API answers 409 if it is outdated. */
+  baseUpdatedAt?: string;
+  /** Keep the text this save replaces, because it came from another device. */
+  keepOverwritten?: boolean;
 }
 
 export const notesApi = {

@@ -143,6 +143,23 @@ function drawElement(ctx: CanvasRenderingContext2D, el: CanvasElement) {
   ctx.restore();
 }
 
+/** A mouse reports far more points than a line needs, which filled up storage. */
+function compactPoints(points: CanvasElement['points']): CanvasElement['points'] {
+  const out: CanvasElement['points'] = [];
+  points.forEach((p, i) => {
+    const pt = { x: Math.round(p.x), y: Math.round(p.y) };
+    const last = out[out.length - 1];
+    if (
+      !last ||
+      i === points.length - 1 ||
+      Math.hypot(pt.x - last.x, pt.y - last.y) >= 2
+    ) {
+      out.push(pt);
+    }
+  });
+  return out;
+}
+
 export default function CanvasStudioView({ onSaveToNote }: CanvasStudioViewProps) {
   const { sidebarCollapsed, toggleSidebar, setMobileSidebarOpen, theme } = useUIStore();
   const { data: boards, setData: setBoards, syncing } = useCloudModule<CanvasBoard[]>(
@@ -249,7 +266,7 @@ export default function CanvasStudioView({ onSaveToNote }: CanvasStudioViewProps
 
   const handlePointerUp = () => {
     if (!draftElement) return;
-    const completed = draftElement;
+    const completed = { ...draftElement, points: compactPoints(draftElement.points) };
     setDraftElement(null);
     setRedoStack([]);
     setBoards((prev) =>

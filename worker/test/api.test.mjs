@@ -350,6 +350,102 @@ describe('saving notes', () => {
     assert.equal(saved.body.content, 'private text');
   });
 
+  test('lists, search and backup work past 100 notes', async () => {
+    const { token } = await newUser();
+    const folder = await api('POST', '/folders', { token, body: { name: 'Many' } });
+    for (let i = 0; i < 105; i += 15) {
+      await Promise.all(
+        Array.from({ length: 15 }, (_, n) =>
+          newNote(token, {
+            title: `Busy ${i + n}`,
+            noteDate: '2030-05-05T10:00:00.000Z',
+            folderId: folder.body.id,
+            checklistItems: [{ text: `item ${i + n}`, completed: false }],
+          })
+        )
+      );
+    }
+    for (const query of ['limit=150', 'limit=150&search=busy', 'limit=150&month=2030-05']) {
+      const list = await api('GET', `/notes?${query}`, { token });
+      assert.equal(list.status, 200, query);
+      assert.equal(list.body.length, 105, query);
+      for (const note of list.body) {
+        assert.equal(note.checklistItems[0].text, note.title.replace('Busy', 'item'));
+        assert.equal(note.folder.name, 'Many');
+      }
+    }
+    const backup = await api('GET', '/auth/export', { token });
+    assert.equal(backup.status, 200);
+    assert.equal(backup.body.notes.length, 105);
+  });
+
+  test('an outdated note edit is refused and the newer text is returned', async () => {
+    const { token } = await newUser();
+    const note = await newNote(token, { content: 'start' });
+    const patch = (body) => api('PATCH', `/notes/${note.id}`, { token, body });
+    const phone = await patch({ content: 'from phone', baseUpdatedAt: note.updatedAt });
+    assert.equal(phone.status, 200);
+
+    const stale = await patch({ content: 'from laptop', baseUpdatedAt: note.updatedAt });
+    assert.equal(stale.status, 409);
+    assert.equal(stale.body.current.content, 'from phone');
+    assert.equal(stale.body.current.updatedAt, phone.body.updatedAt);
+
+    const kept = await patch({
+      content: 'from laptop',
+      baseUpdatedAt: phone.body.updatedAt,
+      keepOverwritten: true,
+    });
+    assert.equal(kept.status, 200);
+    const { body } = await api('GET', `/notes/${note.id}/versions`, { token });
+    assert.equal(body.versions[0].content, 'from phone');
+
+    // Pages opened before this check existed send no version.
+    assert.equal((await patch({ content: 'older page' })).status, 200);
+  });
+
+  test('overwritten text too large for history becomes its own note', async () => {
+    const { token } = await newUser();
+    const big = 'x'.repeat(150_000);
+    const note = await newNote(token, { title: 'Big', content: big });
+    const res = await api('PATCH', `/notes/${note.id}`, {
+      token,
+      body: { content: 'small', baseUpdatedAt: note.updatedAt, keepOverwritten: true },
+    });
+    assert.equal(res.status, 200);
+    const list = await api('GET', '/notes', { token });
+    const copy = list.body.find((n) => n.title === 'Big (from another device)');
+    const full = await api('GET', `/notes/${copy.id}`, { token });
+    assert.equal(full.body.content, big);
+  });
+
+  test("search does not reveal a locked note's checklist", async () => {
+    const { token } = await newUser();
+    const checklistItems = [{ text: 'findme', completed: false }];
+    await newNote(token, { content: '<!--DAILY_NOTES_ENCRYPTED_V1-->\n{}', checklistItems });
+    const open = await newNote(token, { checklistItems });
+    const res = await api('GET', '/notes?search=findme', { token });
+    assert.deepEqual(res.body.map((n) => n.id), [open.id]);
+  });
+
+  test('tool data is not overwritten by an outdated copy', async () => {
+    const { token } = await newUser();
+    const put = (data, baseUpdatedAt) =>
+      api('PUT', '/workspace/kanban', { token, body: { data, baseUpdatedAt } });
+    const first = await put([{ id: 'a' }], null);
+    assert.equal(first.status, 200);
+    const clash = await put([{ id: 'b' }], null);
+    assert.equal(clash.status, 409);
+    assert.deepEqual(clash.body.current.data, [{ id: 'a' }]);
+    const second = await put([{ id: 'a' }, { id: 'b' }], first.body.updatedAt);
+    assert.equal(second.status, 200);
+    assert.ok(second.body.updatedAt > first.body.updatedAt);
+    assert.equal((await put([], first.body.updatedAt)).status, 409);
+    assert.equal((await put([{ id: 'old page' }])).status, 200);
+    assert.equal((await put('x'.repeat(1_000_000))).status, 200);
+    assert.equal((await put('x'.repeat(1_600_000))).status, 413);
+  });
+
   test('trash, restore and permanent delete', async () => {
     const { token } = await newUser();
     const note = await newNote(token);

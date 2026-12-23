@@ -1,5 +1,6 @@
 import type { CreateNotePayload, UpdateNotePayload } from '../api/notes';
-import type { Note } from '../types';
+import type { Note, User } from '../types';
+import type { NoteVersionBase } from './noteSaver';
 
 const DB_NAME = 'daily-notes-offline-v1';
 const DB_VERSION = 1;
@@ -19,6 +20,10 @@ export type OfflineQueueItem =
       kind: 'update_note';
       noteId: number;
       payload: UpdateNotePayload;
+      /** The version the edit started from. */
+      base?: NoteVersionBase;
+      /** Changes with every edit, so an edit made during a sync is not dropped. */
+      rev?: string;
       createdAt: number;
     }
   | {
@@ -98,6 +103,13 @@ export function isNetworkError(err: unknown): boolean {
     return true;
   }
   return false;
+}
+
+/** The save may work later: no connection, or a problem on the server. */
+export function canRetryLater(err: unknown): boolean {
+  if (isNetworkError(err)) return true;
+  const code = (err as { response?: { status?: number } } | null)?.response?.status;
+  return code !== undefined && (code >= 500 || code === 408 || code === 429);
 }
 
 export async function offlineCacheGet<T>(key: string): Promise<T | null> {
@@ -182,11 +194,29 @@ async function putQueueItem(db: IDBDatabase, item: OfflineQueueItem): Promise<vo
   });
 }
 
-async function deleteQueueItem(db: IDBDatabase, id: string): Promise<void> {
+/** Remove a sent item, unless it was edited again while it was being sent. */
+async function settleQueueItem(
+  db: IDBDatabase,
+  sent: OfflineQueueItem,
+  base?: NoteVersionBase | null
+): Promise<void> {
   return new Promise((resolve) => {
     try {
       const tx = db.transaction(QUEUE_STORE, 'readwrite');
-      tx.objectStore(QUEUE_STORE).delete(id);
+      const store = tx.objectStore(QUEUE_STORE);
+      const req = store.get(sent.id);
+      req.onsuccess = () => {
+        const now = req.result as OfflineQueueItem | undefined;
+        if (
+          now?.kind === 'update_note' &&
+          sent.kind === 'update_note' &&
+          now.rev !== sent.rev
+        ) {
+          store.put({ ...now, base: base ?? undefined });
+        } else {
+          store.delete(sent.id);
+        }
+      };
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
     } catch {
@@ -226,12 +256,28 @@ export async function enqueueOfflineCreateNote(
   await emitQueueCount();
 }
 
+export async function hasQueuedNoteUpdate(noteId: number): Promise<boolean> {
+  const db = await openDb();
+  if (!db) return false;
+  return (await readAllQueueItems(db)).some(
+    (item) => item.kind === 'update_note' && item.noteId === noteId
+  );
+}
+
+// Edits the server refused (for example, too large). They stay in the queue, but
+// are only sent again after the next change or when the app is reopened.
+const refusedRevs = new Set<string | undefined>();
+
 export async function enqueueOfflineUpdateNote(
   noteId: number,
-  payload: UpdateNotePayload
+  update: UpdateNotePayload,
+  base?: NoteVersionBase
 ): Promise<void> {
   const db = await openDb();
-  if (!db) return;
+  if (!db) throw new Error('This browser cannot store changes offline');
+  const payload = { ...update };
+  delete payload.baseUpdatedAt;
+  const rev = makeQueueId('rev');
 
   const items = await readAllQueueItems(db);
 
@@ -276,6 +322,8 @@ export async function enqueueOfflineUpdateNote(
     await putQueueItem(db, {
       ...existingUpdate,
       payload: { ...existingUpdate.payload, ...payload },
+      base: existingUpdate.base ?? base,
+      rev,
       createdAt: Date.now(),
     });
   } else {
@@ -284,31 +332,11 @@ export async function enqueueOfflineUpdateNote(
       kind: 'update_note',
       noteId,
       payload,
+      base,
+      rev,
       createdAt: Date.now(),
     });
   }
-  await emitQueueCount();
-}
-
-export async function enqueueOfflineWorkspaceModule(
-  moduleKey: string,
-  data: unknown
-): Promise<void> {
-  const db = await openDb();
-  if (!db) return;
-
-  const items = await readAllQueueItems(db);
-  const existing = items.find(
-    (item): item is Extract<OfflineQueueItem, { kind: 'workspace_module' }> =>
-      item.kind === 'workspace_module' && item.moduleKey === moduleKey
-  );
-  await putQueueItem(db, {
-    id: existing ? existing.id : makeQueueId('ws'),
-    kind: 'workspace_module',
-    moduleKey,
-    data,
-    createdAt: Date.now(),
-  });
   await emitQueueCount();
 }
 
@@ -316,7 +344,12 @@ let isFlushing = false;
 
 export interface FlushHandlers {
   createNote: (payload: CreateNotePayload) => Promise<Note>;
-  updateNote: (id: number, payload: UpdateNotePayload) => Promise<Note>;
+  /** Resolves to the version now saved. */
+  updateNote: (
+    id: number,
+    payload: UpdateNotePayload,
+    base?: NoteVersionBase
+  ) => Promise<NoteVersionBase | null>;
   saveWorkspaceModule: (key: string, data: unknown) => Promise<unknown>;
 }
 
@@ -324,14 +357,17 @@ export async function flushOfflineQueue(handlers: FlushHandlers): Promise<{
   syncedCount: number;
   failedCount: number;
   createdIdMap: Map<number, number>;
+  /** Why the server refused an edit, or null. */
+  refusal: string | null;
 }> {
+  let refusal: string | null = null;
   const createdIdMap = new Map<number, number>();
   if (isFlushing || (typeof navigator !== 'undefined' && !navigator.onLine)) {
-    return { syncedCount: 0, failedCount: 0, createdIdMap };
+    return { syncedCount: 0, failedCount: 0, createdIdMap, refusal };
   }
 
   const db = await openDb();
-  if (!db) return { syncedCount: 0, failedCount: 0, createdIdMap };
+  if (!db) return { syncedCount: 0, failedCount: 0, createdIdMap, refusal };
 
   isFlushing = true;
   let syncedCount = 0;
@@ -340,6 +376,11 @@ export async function flushOfflineQueue(handlers: FlushHandlers): Promise<{
   try {
     const items = await readAllQueueItems(db);
     for (const item of items) {
+      if (item.kind === 'update_note' && refusedRevs.has(item.rev ?? item.id)) {
+        failedCount++;
+        continue;
+      }
+      let base: NoteVersionBase | null | undefined;
       try {
         if (item.kind === 'create_note') {
           const created = await handlers.createNote(item.payload);
@@ -350,24 +391,36 @@ export async function flushOfflineQueue(handlers: FlushHandlers): Promise<{
             failedCount++;
             continue;
           }
-          await handlers.updateNote(targetId, item.payload);
+          base = await handlers.updateNote(targetId, item.payload, item.base);
         } else if (item.kind === 'workspace_module') {
           await handlers.saveWorkspaceModule(item.moduleKey, item.data);
         }
-        await deleteQueueItem(db, item.id);
+        await settleQueueItem(db, item, base);
         syncedCount++;
       } catch (err) {
         if (isNetworkError(err)) {
           failedCount++;
           break;
         }
-        // Drop permanent 4xx errors so the queue does not stall forever
-        const httpStatus = (err as { response?: { status?: number } })?.response
-          ?.status;
-        if (httpStatus && httpStatus >= 400 && httpStatus < 500) {
-          await deleteQueueItem(db, item.id);
-        } else {
+        const response = (
+          err as { response?: { status?: number; data?: { error?: string } } }
+        )?.response;
+        if (response?.status === 401) {
+          // Signed out: keep everything for the next sign-in.
           failedCount++;
+          break;
+        }
+        if (response?.status === 404) {
+          // The note no longer exists.
+          await settleQueueItem(db, item);
+          continue;
+        }
+        failedCount++;
+        if (!canRetryLater(err) && item.kind === 'update_note') {
+          refusedRevs.add(item.rev ?? item.id);
+          refusal =
+            response?.data?.error ??
+            (err instanceof Error ? err.message : 'The server refused a change');
         }
       }
     }
@@ -376,7 +429,16 @@ export async function flushOfflineQueue(handlers: FlushHandlers): Promise<{
     await emitQueueCount();
   }
 
-  return { syncedCount, failedCount, createdIdMap };
+  return { syncedCount, failedCount, createdIdMap, refusal };
+}
+
+/** Never show or send one person's stored notes as another person. */
+export async function claimOfflineData(user: User): Promise<boolean> {
+  const previous = await offlineCacheGet<User>('auth:user');
+  const samePerson = previous?.id === user.id;
+  if (!samePerson) await clearAllOfflineData();
+  await offlineCacheSet('auth:user', user);
+  return samePerson;
 }
 
 export async function clearAllOfflineData(): Promise<void> {

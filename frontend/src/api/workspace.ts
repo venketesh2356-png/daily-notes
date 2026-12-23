@@ -14,10 +14,13 @@ export const workspaceApi = {
 
   saveModule: async <T>(
     key: string,
-    data: T
+    data: T,
+    /** The version this was edited from; null means nothing was saved before. */
+    baseUpdatedAt?: string | null
   ): Promise<WorkspaceModuleResponse<T>> => {
     const res = await client.put<WorkspaceModuleResponse<T>>(`/workspace/${key}`, {
       data,
+      baseUpdatedAt,
     });
     return res.data;
   },

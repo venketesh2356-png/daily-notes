@@ -3,7 +3,7 @@ import toast from 'react-hot-toast';
 import { notesApi } from '../../api/notes';
 import type { Note, NoteVersion } from '../../types';
 import {
-  decryptNoteContent,
+  decryptLockedNote,
   isEncryptedContent,
 } from '../../utils/noteCrypto';
 import {
@@ -123,11 +123,11 @@ export default function NoteHistoryModal({
             res.versions.map(async (v) => {
               if (!isEncryptedContent(v.content)) return;
               try {
-                const plain = await decryptNoteContent(
+                const plain = await decryptLockedNote(
                   v.content,
                   sessionPassphrase
                 );
-                updates[v.id] = { text: plain };
+                updates[v.id] = { text: plain.content };
               } catch {
                 updates[v.id] = { text: '', failed: true };
               }
@@ -238,13 +238,13 @@ export default function NoteHistoryModal({
 
       if (isEncryptedContent(created.content) && sessionPassphrase) {
         try {
-          const plain = await decryptNoteContent(
+          const plain = await decryptLockedNote(
             created.content,
             sessionPassphrase
           );
           setDecryptedMap((prev) => ({
             ...prev,
-            [created.id]: { text: plain },
+            [created.id]: { text: plain.content },
           }));
         } catch {
           setDecryptedMap((prev) => ({

@@ -1,4 +1,13 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { authApi } from './api/auth';
@@ -37,6 +46,25 @@ import {
   type NavEntry,
 } from './utils/navigation';
 import {
+  flushModules,
+  forgetModules,
+  getModuleStatus,
+  hasUnsavedModules,
+  setModuleUser,
+  subscribeModules,
+  wouldLoseModules,
+} from './utils/cloudModules';
+import { clearDriveToken, saveDriveMeta } from './utils/googleDrive';
+import { clearRecentKeywords } from './utils/keywordSearch';
+import { plainChecklist } from './utils/merge';
+import {
+  getConflict,
+  noteSaver,
+  OTHER_DEVICE_MESSAGE,
+  saveWithMerge,
+  type NoteVersionBase,
+} from './utils/noteSaver';
+import {
   createSampleSharePayload,
   loadPendingShare,
   stashUrlShareFromLocation,
@@ -54,10 +82,14 @@ import {
 } from './utils/featureTour';
 import { isChunkedContent, isHtmlDocument } from './utils/htmlImport';
 import {
+  canRetryLater,
+  claimOfflineData,
   clearAllOfflineData,
   enqueueOfflineCreateNote,
   enqueueOfflineUpdateNote,
   flushOfflineQueue,
+  getOfflineQueueCount,
+  hasQueuedNoteUpdate,
   isNetworkError,
   offlineCacheGet,
   offlineCacheSet,
@@ -159,6 +191,7 @@ export default function App() {
   // Verify stored token on mount and listen for 401 unauthorized events
   useEffect(() => {
     const handleUnauthorized = () => {
+      setModuleUser(null, queryClient);
       setAuthToken(null);
       setUser(null);
       setVerifyingAuth(false);
@@ -173,10 +206,12 @@ export default function App() {
     let cancelled = false;
     authApi
       .verify()
-      .then((res) => {
+      .then(async (res) => {
+        await claimOfflineData(res.user);
         if (!cancelled) {
+          setModuleUser(res.user.id, queryClient);
           setUser(res.user);
-          void offlineCacheSet('auth:user', res.user);
+          setVerifyingAuth(false); // same update: setting the user cancels this effect
         }
       })
       .catch(async (err) => {
@@ -184,7 +219,9 @@ export default function App() {
         if (isNetworkError(err)) {
           const cachedUser = await offlineCacheGet<User>('auth:user');
           if (cachedUser && !cancelled) {
+            setModuleUser(cachedUser.id, queryClient);
             setUser(cachedUser);
+            setVerifyingAuth(false); // same update: setting the user cancels this effect
             return;
           }
         }
@@ -205,6 +242,10 @@ export default function App() {
   }, [authToken, user, queryClient]);
 
   const isAuthenticated = Boolean(authToken && user);
+  const moduleProblem = useSyncExternalStore(
+    subscribeModules,
+    getModuleStatus
+  ).problem;
 
   useEffect(() => {
     tourOpenRef.current = tourOpen;
@@ -604,9 +645,24 @@ export default function App() {
     syncingRef.current = true;
     setSyncingOffline(true);
     try {
+      let keptOther = false;
       const result = await flushOfflineQueue({
         createNote: (payload) => notesApi.createNote(payload),
-        updateNote: (id, payload) => notesApi.updateNote(id, payload),
+        updateNote: async (id, payload, base) => {
+          const { title, content, checklistItems, ...rest } = payload;
+          const outcome = await saveWithMerge(
+            id,
+            {
+              ...(title !== undefined && { title }),
+              ...(content !== undefined && { content }),
+              ...(checklistItems && { checklistItems: plainChecklist(checklistItems) }),
+            },
+            base,
+            (noteId, data) => notesApi.updateNote(noteId, { ...rest, ...data })
+          );
+          if (outcome.overlap) keptOther = true;
+          return outcome.base;
+        },
         saveWorkspaceModule: (key, data) => workspaceApi.saveModule(key, data),
       });
       if (result.createdIdMap.size > 0 && selectedNoteId !== null) {
@@ -616,6 +672,13 @@ export default function App() {
           setSelectedNoteId(mappedId);
         }
       }
+      if (result.refusal) {
+        toast.error(`A change could not be saved: ${result.refusal}`, {
+          id: 'offline-refused',
+          duration: 8000,
+        });
+      }
+      if (keptOther) toast(OTHER_DEVICE_MESSAGE, { duration: 8000 });
       if (result.syncedCount > 0) {
         await invalidateWorkspace();
         await queryClient.invalidateQueries({ queryKey: ['workspace'] });
@@ -636,6 +699,22 @@ export default function App() {
       void syncOfflineChanges();
     }
   }, [isAuthenticated, isOnline, pendingCount, syncOfflineChanges]);
+
+  // Changes can also be waiting because the server had a problem, so keep trying.
+  useEffect(() => {
+    if (!isAuthenticated || !isOnline || pendingCount === 0) return;
+    const timer = window.setInterval(() => void syncOfflineChanges(), 20_000);
+    return () => window.clearInterval(timer);
+  }, [isAuthenticated, isOnline, pendingCount, syncOfflineChanges]);
+
+  // Ask before closing the page while some changes exist only here.
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => {
+      if (noteSaver.hasUnsaved() || wouldLoseModules()) e.preventDefault();
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, []);
 
   const handleCreateNote = async (
     template?: NoteTemplate,
@@ -814,11 +893,19 @@ export default function App() {
     [queryClient]
   );
 
-  const handleUpdateNote = async (id: number, data: UpdateNotePayload) => {
-    if (!navigator.onLine || id < 0) {
-      await enqueueOfflineUpdateNote(id, data);
+  const handleUpdateNote = async (
+    id: number,
+    data: UpdateNotePayload,
+    base?: NoteVersionBase
+  ): Promise<Note | null> => {
+    const saveLater = async () => {
+      await enqueueOfflineUpdateNote(id, data, base);
       applyOptimisticNoteUpdate(id, data);
-      return;
+      return null;
+    };
+    // Edits already waiting must be sent first, so this one joins them.
+    if (!navigator.onLine || id < 0 || (await hasQueuedNoteUpdate(id))) {
+      return saveLater();
     }
 
     try {
@@ -830,14 +917,17 @@ export default function App() {
           : old
       );
       void offlineCacheSet(`note:${id}`, updated);
-      await invalidateWorkspace();
+      void invalidateWorkspace();
+      return updated;
     } catch (err) {
-      if (isNetworkError(err)) {
-        await enqueueOfflineUpdateNote(id, data);
-        applyOptimisticNoteUpdate(id, data);
-        return;
-      }
-      toast.error('Failed to save changes');
+      if (getConflict(err)) throw err;
+      if (canRetryLater(err)) return saveLater();
+      const reason = (err as { response?: { data?: { error?: string } } })?.response
+        ?.data?.error;
+      toast.error(reason ? `Not saved: ${reason}` : 'Failed to save changes', {
+        id: 'note-save-failed',
+        duration: 6000,
+      });
       throw new Error('Failed to update note', { cause: err });
     }
   };
@@ -1208,7 +1298,35 @@ export default function App() {
     setSelectedNoteId(null);
   }, [activeFolderId, activeTagId, activeView, setSelectedNoteId]);
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    // Send what is still waiting, but do not hold up signing out for long.
+    if (hasUnsavedModules() || pendingCount > 0) {
+      await Promise.race([
+        Promise.all([flushModules(), syncOfflineChanges()]),
+        new Promise((resolve) => setTimeout(resolve, 4000)),
+      ]);
+    }
+    if (
+      (noteSaver.hasUnsaved() ||
+        hasUnsavedModules() ||
+        (await getOfflineQueueCount()) > 0) &&
+      !window.confirm(
+        'Some changes are not saved to your account yet and will be lost. Sign out anyway?'
+      )
+    ) {
+      return;
+    }
+    signOut();
+  };
+
+  const signOut = () => {
+    // The next person on this browser must not see anything from this account.
+    forgetModules();
+    setModuleUser(null, queryClient);
+    noteSaver.clear();
+    clearRecentKeywords();
+    clearDriveToken();
+    saveDriveMeta(null);
     localStorage.removeItem('authToken');
     setAuthToken(null);
     setUser(null);
@@ -1247,9 +1365,12 @@ export default function App() {
       <Suspense fallback={<LazyViewFallback fullScreen />}>
         <Login
           onLogin={(token, loggedInUser) => {
-            setAuthToken(token);
-            setUser(loggedInUser);
-            void offlineCacheSet('auth:user', loggedInUser);
+            void claimOfflineData(loggedInUser).then((samePerson) => {
+              if (!samePerson) noteSaver.clear();
+              setModuleUser(loggedInUser.id, queryClient);
+              setAuthToken(token);
+              setUser(loggedInUser);
+            });
           }}
         />
       </Suspense>
@@ -1276,7 +1397,7 @@ export default function App() {
           onOpenAppearance={() => setAppearanceOpen(true)}
           onStartTour={handleStartTour}
           onOpenSettings={() => setSettingsOpen(true)}
-          onLogout={handleLogout}
+          onLogout={() => void handleLogout()}
           isOnline={isOnline}
           pendingSyncCount={pendingCount}
           canInstallApp={canInstallPrompt}
@@ -1311,6 +1432,14 @@ export default function App() {
             onGoHome={() => setView('hub')}
             onGoToViewList={() => setSelectedNoteId(null)}
           />
+        )}
+        {moduleProblem && (
+          <div
+            role="alert"
+            className="px-4 py-2 text-xs bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-b border-rose-200 dark:border-rose-900/60"
+          >
+            Your latest changes are not saved to your account yet. {moduleProblem}
+          </div>
         )}
         {(!isOnline || pendingCount > 0) && (
           <div
@@ -1357,7 +1486,7 @@ export default function App() {
           onOpenImportHtml={() => setImportHtmlOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
           onStartTour={handleStartTour}
-          onLogout={handleLogout}
+          onLogout={() => void handleLogout()}
           onSaveToNote={handleSaveToolToNote}
         />
       ) : activeView === 'search' && !zenMode ? (
@@ -1543,10 +1672,10 @@ export default function App() {
             user={user}
             folders={folders}
             onClose={() => setSettingsOpen(false)}
-            onLogout={handleLogout}
+            onLogout={() => void handleLogout()}
             onAccountDeleted={() => {
               setSettingsOpen(false);
-              handleLogout();
+              signOut();
             }}
             onWorkspaceImported={async () => {
               await invalidateWorkspace();
@@ -1628,7 +1757,7 @@ export default function App() {
             onOpenAppearance={() => setAppearanceOpen(true)}
             onOpenSettings={() => setSettingsOpen(true)}
             onStartTour={handleStartTour}
-            onLogout={handleLogout}
+            onLogout={() => void handleLogout()}
             onOpenNote={(note) => {
               setView(isHtmlDocument(note.content) ? 'html' : 'all');
               setSelectedNoteId(note.id);

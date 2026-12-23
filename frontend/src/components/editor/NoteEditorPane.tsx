@@ -2,7 +2,6 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import toast from 'react-hot-toast';
 import { useUIStore } from '../../store/uiStore';
 import { useVoiceDictation } from '../../hooks/useVoiceDictation';
-import type { UpdateNotePayload } from '../../api/notes';
 import { uploadsApi } from '../../api/uploads';
 import type { ChecklistItem, Folder, Note, Tag } from '../../types';
 import {
@@ -19,11 +18,23 @@ import {
   wrapHtmlDocument,
 } from '../../utils/htmlImport';
 import {
-  decryptNoteContent,
-  encryptNoteContent,
+  decryptLockedNote,
   getEncryptedHint,
   isEncryptedContent,
 } from '../../utils/noteCrypto';
+import { plainChecklist, sameJson } from '../../utils/merge';
+import {
+  LockedElsewhereError,
+  noteSaver,
+  OTHER_DEVICE_MESSAGE,
+  rawBase,
+  readNote,
+  type NoteEdit,
+  type NoteLock,
+  type NoteVersionBase,
+  type SaveOutcome,
+  type SendNote,
+} from '../../utils/noteSaver';
 import { exportNoteToPdf } from '../../utils/pdfExport';
 import { countKeywordOccurrences } from '../../utils/keywordSearch';
 import {
@@ -146,7 +157,7 @@ interface NoteEditorPaneProps {
   allNotes: Note[];
   folders: Folder[];
   tags: Tag[];
-  onUpdateNote: (id: number, data: UpdateNotePayload) => Promise<void>;
+  onUpdateNote: SendNote;
   onNoteSynced?: (updated: Note) => void;
   onDuplicateNote: (id: number) => Promise<void>;
   onTrashNote: (note: Note) => Promise<void>;
@@ -219,7 +230,9 @@ export default function NoteEditorPane({
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [checklistItems, setChecklistItems] = useState<ChecklistItem[]>([]);
-  const [saveState, setSaveState] = useState<'saved' | 'saving' | 'dirty'>('saved');
+  const [saveState, setSaveState] = useState<
+    'saved' | 'saving' | 'dirty' | 'error'
+  >('saved');
 
   const [showIconPicker, setShowIconPicker] = useState(false);
   const [showCoverPicker, setShowCoverPicker] = useState(false);
@@ -244,7 +257,6 @@ export default function NoteEditorPane({
   const [dismissedRolloverKey, setDismissedRolloverKey] = useState<string | null>(
     null
   );
-  const [pullingRollover, setPullingRollover] = useState(false);
   const [sessionLock, setSessionLock] = useState<{
     noteId: number;
     passphrase: string;
@@ -264,9 +276,9 @@ export default function NoteEditorPane({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const saveTimerRef = useRef<number | null>(null);
-  const pendingPayloadRef = useRef<{ id: number; data: UpdateNotePayload } | null>(null);
   const latestNoteIdRef = useRef<number | null>(null);
   const contentRef = useRef('');
+  const checklistRef = useRef<ChecklistItem[]>([]);
   const editorModeRef = useRef(editorMode);
   const sessionLockRef = useRef<{
     noteId: number;
@@ -279,6 +291,10 @@ export default function NoteEditorPane({
   }, [content]);
 
   useEffect(() => {
+    checklistRef.current = checklistItems;
+  }, [checklistItems]);
+
+  useEffect(() => {
     editorModeRef.current = editorMode;
   }, [editorMode]);
 
@@ -287,41 +303,58 @@ export default function NoteEditorPane({
   }, [sessionLock]);
   const loadedContentChunkedRef = useRef<boolean>(false);
 
-  const flushPendingSave = useCallback(
-    async (
-      lockOverride?: { noteId: number; passphrase: string; hint: string } | null
-    ) => {
+  const showVersion = useCallback((version: NoteVersionBase) => {
+    const text = version.content ?? '';
+    const items = version.checklistItems ?? [];
+    setTitle(version.title);
+    contentRef.current = text;
+    setContent(text);
+    checklistRef.current = items;
+    setChecklistItems(items);
+    setVisualSyncTick((t) => t + 1);
+  }, []);
+
+  /** Send this note's unsaved text. Throws if it was not saved; the text is kept. */
+  const persist = useCallback(
+    async (id: number, previousLock: NoteLock | null = null) => {
       if (saveTimerRef.current !== null) {
         window.clearTimeout(saveTimerRef.current);
         saveTimerRef.current = null;
       }
-      const pending = pendingPayloadRef.current;
-      if (!pending) return;
-      pendingPayloadRef.current = null;
-      setSaveState('saving');
+      if (!noteSaver.hasDraft(id)) return null;
+      const isOpen = () => latestNoteIdRef.current === id;
+      if (isOpen()) setSaveState('saving');
       try {
-        const activeLock =
-          lockOverride !== undefined ? lockOverride : sessionLockRef.current;
-        const payloadToSave: UpdateNotePayload = { ...pending.data };
-        if (
-          payloadToSave.content !== undefined &&
-          activeLock &&
-          activeLock.noteId === pending.id &&
-          !isEncryptedContent(payloadToSave.content)
-        ) {
-          payloadToSave.content = await encryptNoteContent(
-            payloadToSave.content,
-            activeLock.passphrase,
-            activeLock.hint
-          );
+        const outcome = await noteSaver.save(id, onUpdateNote, previousLock);
+        if (outcome?.overlap) {
+          toast(OTHER_DEVICE_MESSAGE, { duration: 8000 });
+        } else if (outcome?.merged) {
+          toast('Added changes from your other device');
         }
-        await onUpdateNote(pending.id, payloadToSave);
-        setSaveState('saved');
-      } catch {
-        setSaveState('dirty');
+        if (isOpen()) {
+          if (outcome?.merged && outcome.base) {
+            showVersion({ ...outcome.base, ...noteSaver.getUnsaved(id)?.edit });
+          }
+          setSaveState(noteSaver.isBusy(id) ? 'dirty' : 'saved');
+        }
+        return outcome;
+      } catch (err) {
+        if (isOpen()) setSaveState('error');
+        if (err instanceof LockedElsewhereError) {
+          toast.error(err.message, { id: 'note-save-failed', duration: 8000 });
+        }
+        throw err;
       }
     },
-    [onUpdateNote]
+    [onUpdateNote, showVersion]
+  );
+
+  const flushPendingSave = useCallback(
+    async (id = latestNoteIdRef.current) => {
+      if (id === null) return;
+      await persist(id).catch(() => undefined); // already shown to the user
+    },
+    [persist]
   );
 
   const flushPendingSaveRef = useRef(flushPendingSave);
@@ -333,17 +366,30 @@ export default function NoteEditorPane({
   // Sync local editor state when switching notes or when full chunked content loads
   useEffect(() => {
     if (latestNoteIdRef.current !== (note?.id ?? null)) {
-      const prevLock = sessionLockRef.current;
-      void flushPendingSave(prevLock);
+      void flushPendingSave(latestNoteIdRef.current);
       latestNoteIdRef.current = note?.id ?? null;
-      sessionLockRef.current = null;
       loadedContentChunkedRef.current = note ? isChunkedContent(note.content) : false;
-      contentRef.current = note?.content ?? '';
+      // Text typed here that is not saved yet wins over the saved copy.
+      const unsaved = note ? noteSaver.getUnsaved(note.id) : null;
+      if (note && !(unsaved && noteSaver.getBase(note.id))) {
+        noteSaver.setBase(note.id, rawBase(note));
+      }
+      const saved = note ? noteSaver.getBase(note.id) : undefined;
+      const lock = note && unsaved?.lock ? { ...unsaved.lock, noteId: note.id } : null;
+      sessionLockRef.current = lock;
+      setSessionLock(lock);
+      const nextContent = unsaved?.edit.content ?? saved?.content ?? '';
+      const nextItems =
+        unsaved?.edit.checklistItems ?? (unsaved ? saved?.checklistItems : note?.checklistItems) ?? [];
+      contentRef.current = nextContent;
+      checklistRef.current = nextItems;
       setSyncedNoteId(note?.id ?? null);
-      setTitle(note?.title ?? '');
-      setContent(note?.content ?? '');
-      setChecklistItems(note?.checklistItems ?? []);
-      setSaveState('saved');
+      setTitle(unsaved?.edit.title ?? note?.title ?? '');
+      setContent(nextContent);
+      setChecklistItems(nextItems);
+      setSaveState(
+        !note || !unsaved ? 'saved' : noteSaver.hasFailed(note.id) ? 'error' : 'dirty'
+      );
       setShowIconPicker(false);
       setShowCoverPicker(false);
       setShowTagPopover(false);
@@ -353,29 +399,51 @@ export default function NoteEditorPane({
       setShareModalOpen(false);
       setLockModalOpen(false);
       setHistoryModalOpen(false);
-      setSessionLock(null);
       setUnlockInput('');
       setUnlockError(null);
       setSlashMatch(null);
     } else if (
       note &&
-      loadedContentChunkedRef.current &&
-      !isChunkedContent(note.content)
+      !isChunkedContent(note.content) &&
+      !noteSaver.isBusy(note.id) &&
+      (loadedContentChunkedRef.current ||
+        note.updatedAt > (noteSaver.getBase(note.id)?.updatedAt ?? ''))
     ) {
+      const wasPartial = loadedContentChunkedRef.current;
       loadedContentChunkedRef.current = false;
-      contentRef.current = note.content;
-      setContent(note.content);
-      setVisualSyncTick((t) => t + 1);
+      // The full text, or a newer version from another device, has arrived and
+      // nothing is unsaved here.
+      const lock = sessionLockRef.current;
+      void readNote(note, [lock]).then((next) => {
+        const shown = noteSaver.getBase(note.id);
+        if (
+          latestNoteIdRef.current !== note.id ||
+          sessionLockRef.current !== lock ||
+          noteSaver.isBusy(note.id) ||
+          (!wasPartial && shown && shown.updatedAt >= next.updatedAt)
+        ) {
+          return;
+        }
+        noteSaver.setBase(note.id, next);
+        if (lock && isEncryptedContent(next.content)) {
+          sessionLockRef.current = null; // the passphrase was changed elsewhere
+          setSessionLock(null);
+        }
+        if (
+          !shown ||
+          shown.title !== next.title ||
+          shown.content !== next.content ||
+          !sameJson(shown.checklistItems, next.checklistItems)
+        ) {
+          showVersion(next);
+        }
+      });
     }
-  }, [note?.id, note?.title, note?.content, note?.checklistItems, flushPendingSave, note]);
+  }, [note?.id, note?.title, note?.content, note?.checklistItems, flushPendingSave, showVersion, note]);
 
   // Flush any pending save on unmount, pagehide, or tab hide so edits are never lost
   useEffect(() => {
-    const flushNow = () => {
-      if (pendingPayloadRef.current) {
-        void flushPendingSaveRef.current(sessionLockRef.current);
-      }
-    };
+    const flushNow = () => void flushPendingSaveRef.current();
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
         flushNow();
@@ -386,25 +454,14 @@ export default function NoteEditorPane({
     return () => {
       window.removeEventListener('pagehide', flushNow);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
-      if (pendingPayloadRef.current) {
-        void flushPendingSaveRef.current(sessionLockRef.current);
-      } else if (saveTimerRef.current !== null) {
-        window.clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = null;
-      }
+      flushNow();
     };
   }, []);
 
   const scheduleSave = useCallback(
-    (noteId: number, patch: UpdateNotePayload) => {
-      const existing =
-        pendingPayloadRef.current && pendingPayloadRef.current.id === noteId
-          ? pendingPayloadRef.current.data
-          : {};
-      pendingPayloadRef.current = {
-        id: noteId,
-        data: { ...existing, ...patch },
-      };
+    (noteId: number, patch: NoteEdit) => {
+      const lock = sessionLockRef.current;
+      noteSaver.edit(noteId, patch, lock?.noteId === noteId ? lock : null);
       setSaveState('dirty');
 
       if (!autoSaveEnabled) return;
@@ -413,7 +470,7 @@ export default function NoteEditorPane({
         window.clearTimeout(saveTimerRef.current);
       }
       saveTimerRef.current = window.setTimeout(() => {
-        void flushPendingSave();
+        void flushPendingSave(noteId);
       }, 600);
     },
     [autoSaveEnabled, flushPendingSave]
@@ -476,35 +533,32 @@ export default function NoteEditorPane({
         window.clearTimeout(saveTimerRef.current);
         saveTimerRef.current = null;
       }
-      pendingPayloadRef.current = null;
+      noteSaver.takeDraft(restoredNote.id);
 
-      let displayContent = restoredNote.content;
-      const activeLock = sessionLockRef.current;
-      if (
-        isEncryptedContent(restoredNote.content) &&
-        activeLock &&
-        activeLock.noteId === restoredNote.id
-      ) {
-        try {
-          displayContent = await decryptNoteContent(
-            restoredNote.content,
-            activeLock.passphrase
-          );
-        } catch {
-          sessionLockRef.current = null;
-          setSessionLock(null);
-          displayContent = restoredNote.content;
-        }
+      const lock = sessionLockRef.current;
+      const locks = lock?.noteId === restoredNote.id ? [lock] : [];
+      const restored = await readNote(restoredNote, locks);
+      const opened = !isEncryptedContent(restored.content);
+      if (!opened) {
+        sessionLockRef.current = null;
+        setSessionLock(null);
       }
-
-      contentRef.current = displayContent;
-      setTitle(restoredNote.title);
-      setContent(displayContent);
-      setSaveState('saved');
-      setVisualSyncTick((t) => t + 1);
+      noteSaver.setBase(restoredNote.id, restored);
       onNoteSynced?.(restoredNote);
+
+      // History is about the text. A locked version made before checklists were
+      // locked has none, so keep the checklist the note has now.
+      const items = plainChecklist(checklistRef.current);
+      const keepItems =
+        lock && opened && restored.checklistItems.length === 0 && items.length > 0;
+      showVersion(keepItems ? { ...restored, checklistItems: items } : restored);
+      setSaveState('saved');
+      if (keepItems) {
+        noteSaver.edit(restoredNote.id, { checklistItems: items }, lock);
+        await flushPendingSave(restoredNote.id);
+      }
     },
-    [onNoteSynced]
+    [flushPendingSave, onNoteSynced, showVersion]
   );
 
   const isNoteSynced = note !== null && syncedNoteId === note.id;
@@ -587,18 +641,25 @@ export default function NoteEditorPane({
     setUnlocking(true);
     setUnlockError(null);
     try {
-      const plaintext = await decryptNoteContent(note.content, unlockInput);
+      // Reports a wrong passphrase, which readNote would silently skip.
+      await decryptLockedNote(note.content, unlockInput);
       const nextLock = {
         noteId: note.id,
         passphrase: unlockInput,
         hint: encryptedHint ?? '',
       };
+      const opened = await readNote(note, [nextLock]);
       sessionLockRef.current = nextLock;
       setSessionLock(nextLock);
-      contentRef.current = plaintext;
-      setContent(plaintext);
+      noteSaver.setBase(note.id, opened);
+      showVersion({ ...opened, title: activeTitle });
+      if (note.checklistItems.length > 0 && !isReadOnly) {
+        // Locked by an older version: move the readable checklist inside the lock.
+        const { content: text, checklistItems: items } = opened;
+        noteSaver.edit(note.id, { content: text, checklistItems: items }, nextLock);
+        void flushPendingSave(note.id);
+      }
       setUnlockInput('');
-      setVisualSyncTick((t) => t + 1);
       toast.success('Note unlocked');
     } catch (err: unknown) {
       setUnlockError(
@@ -609,43 +670,48 @@ export default function NoteEditorPane({
     }
   };
 
-  const handleLockNote = async (passphrase: string, hint: string) => {
-    await flushPendingSave();
-    const plaintext = contentRef.current;
-    const encrypted = await encryptNoteContent(plaintext, passphrase, hint);
-    await onUpdateNote(note.id, { content: encrypted });
+  /** Save all of the open note's text with `lock`, whatever changed. */
+  const saveAllWithLock = async (
+    lock: NoteLock | null,
+    previousLock: NoteLock | null = null
+  ) => {
+    noteSaver.edit(
+      note.id,
+      {
+        content: contentRef.current,
+        checklistItems: plainChecklist(checklistRef.current),
+      },
+      lock
+    );
+    try {
+      return await persist(note.id, previousLock);
+    } catch (err) {
+      // Keep the text, but not the lock change that failed.
+      noteSaver.edit(note.id, {}, previousLock);
+      throw err;
+    }
+  };
+
+  const showLocked = (outcome: SaveOutcome | null) => {
     sessionLockRef.current = null;
     setSessionLock(null);
-    contentRef.current = encrypted;
-    setContent(encrypted);
+    if (outcome?.stored) {
+      noteSaver.setBase(note.id, outcome.stored);
+      showVersion(outcome.stored);
+    }
     stopVoice();
+  };
+
+  const handleLockNote = async (passphrase: string, hint: string) => {
+    showLocked(await saveAllWithLock({ passphrase, hint }));
     toast.success('Note encrypted with AES-256');
   };
 
   const handleRelockNow = async () => {
     const activeLock = sessionLockRef.current;
-    const plaintext = contentRef.current;
     if (activeLock && activeLock.noteId === note.id) {
-      const encrypted = await encryptNoteContent(
-        plaintext,
-        activeLock.passphrase,
-        activeLock.hint
-      );
-      if (saveTimerRef.current !== null) {
-        window.clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = null;
-      }
-      pendingPayloadRef.current = null;
-      await onUpdateNote(note.id, { content: encrypted });
-      contentRef.current = encrypted;
-      setContent(encrypted);
-    } else {
-      contentRef.current = note.content;
-      setContent(note.content);
+      showLocked(await saveAllWithLock(activeLock, activeLock));
     }
-    sessionLockRef.current = null;
-    setSessionLock(null);
-    stopVoice();
     toast.success('Note locked');
   };
 
@@ -653,35 +719,60 @@ export default function NoteEditorPane({
     newPassphrase: string,
     newHint: string
   ) => {
-    const plaintext = contentRef.current;
-    const encrypted = await encryptNoteContent(plaintext, newPassphrase, newHint);
-    if (saveTimerRef.current !== null) {
-      window.clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
-    pendingPayloadRef.current = null;
-    await onUpdateNote(note.id, { content: encrypted });
     const nextLock = {
       noteId: note.id,
       passphrase: newPassphrase,
       hint: newHint.trim(),
     };
+    await saveAllWithLock(nextLock, sessionLockRef.current);
     sessionLockRef.current = nextLock;
     setSessionLock(nextLock);
     toast.success('Encryption passphrase updated');
   };
 
   const handleRemoveEncryption = async () => {
-    const plaintext = contentRef.current;
-    if (saveTimerRef.current !== null) {
-      window.clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
-    pendingPayloadRef.current = null;
-    await onUpdateNote(note.id, { content: plaintext });
+    await saveAllWithLock(null, sessionLockRef.current);
     sessionLockRef.current = null;
     setSessionLock(null);
     toast.success('Encryption removed');
+  };
+
+  const chosenTasks = rollover.tasks.filter((t) => !rolloverDeselectedIds.has(t.id));
+  const handlePullRollover = () => {
+    if (chosenTasks.length === 0) {
+      toast('Select at least one task to pull forward.');
+      return;
+    }
+    try {
+      const merged = mergeRolloverTasksIntoNote(
+        { content: activeContent, checklistItems: activeChecklist },
+        chosenTasks,
+        rollover.sourceDateLabel
+      );
+      const totalPulled = merged.pulledChecklist + merged.pulledInline;
+      if (totalPulled === 0) {
+        toast('Those tasks are already in today’s journal.');
+        return;
+      }
+      setContent(merged.content);
+      setChecklistItems(merged.checklistItems);
+      if (merged.pulledInline > 0) {
+        setVisualSyncTick((t) => t + 1);
+      }
+      scheduleSave(note.id, {
+        ...(merged.pulledInline > 0 ? { content: merged.content } : {}),
+        ...(merged.pulledChecklist > 0
+          ? { checklistItems: plainChecklist(merged.checklistItems) }
+          : {}),
+      });
+      setShowRolloverPreview(false);
+      setRolloverDeselectedIds(new Set());
+      toast.success(
+        `Rolled over ${totalPulled} ${totalPulled === 1 ? 'task' : 'tasks'} from ${rollover.sourceDateLabel}`
+      );
+    } catch {
+      toast.error('Failed to roll over tasks');
+    }
   };
 
   const handleTitleChange = (val: string) => {
@@ -734,14 +825,7 @@ export default function NoteEditorPane({
 
   const handleChecklistChange = (items: ChecklistItem[]) => {
     setChecklistItems(items);
-    const cleanItems = items
-      .filter((item) => item.text.trim().length > 0)
-      .map((item, idx) => ({
-        text: item.text.trim(),
-        completed: item.completed,
-        position: idx,
-      }));
-    scheduleSave(note.id, { checklistItems: cleanItems });
+    scheduleSave(note.id, { checklistItems: plainChecklist(items) });
   };
 
   const handleToggleMarkdownTask = (lineIndex: number) => {
@@ -964,6 +1048,8 @@ export default function NoteEditorPane({
           >
             {saveState === 'saving'
               ? 'Saving...'
+              : saveState === 'error'
+              ? 'Not saved'
               : saveState === 'dirty'
               ? autoSaveEnabled
                 ? 'Editing'
@@ -974,7 +1060,8 @@ export default function NoteEditorPane({
             guideId={isHtmlDoc ? 'html-files' : 'notes-editor'}
             compact
           />
-          {!autoSaveEnabled && saveState === 'dirty' && !isReadOnly && (
+          {(saveState === 'error' || (!autoSaveEnabled && saveState === 'dirty')) &&
+            !isReadOnly && (
             <button
               type="button"
               onClick={() => void flushPendingSave()}
@@ -982,7 +1069,7 @@ export default function NoteEditorPane({
               className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-medium shrink-0"
             >
               <SaveIcon size={11} />
-              <span>Save</span>
+              <span>{saveState === 'error' ? 'Try again' : 'Save'}</span>
             </button>
           )}
         </div>
@@ -2077,65 +2164,7 @@ export default function NoteEditorPane({
         rollover.tasks.length > 0 &&
         rollover.sourceDateKey &&
         dismissedRolloverKey !== `${todayDateKey}:${rollover.sourceDateKey}` &&
-        !isRolloverDismissedToday(userId, todayDateKey, rollover.sourceDateKey) && (() => {
-          const sourceKey = rollover.sourceDateKey;
-          const chosenTasks = rollover.tasks.filter(
-            (t) => !rolloverDeselectedIds.has(t.id)
-          );
-          const handlePullRollover = async () => {
-            if (chosenTasks.length === 0) {
-              toast('Select at least one task to pull forward.');
-              return;
-            }
-            setPullingRollover(true);
-            try {
-              const merged = mergeRolloverTasksIntoNote(
-                { content: activeContent, checklistItems: activeChecklist },
-                chosenTasks,
-                rollover.sourceDateLabel
-              );
-              const totalPulled = merged.pulledChecklist + merged.pulledInline;
-              if (totalPulled === 0) {
-                toast('Those tasks are already in today’s journal.');
-                return;
-              }
-              if (saveTimerRef.current !== null) {
-                window.clearTimeout(saveTimerRef.current);
-                saveTimerRef.current = null;
-              }
-              pendingPayloadRef.current = null;
-              setContent(merged.content);
-              setChecklistItems(merged.checklistItems);
-              if (merged.pulledInline > 0) {
-                setVisualSyncTick((t) => t + 1);
-              }
-              const cleanItems = merged.checklistItems
-                .filter((item) => item.text.trim().length > 0)
-                .map((item, idx) => ({
-                  text: item.text.trim(),
-                  completed: item.completed,
-                  position: idx,
-                }));
-              setSaveState('saving');
-              await onUpdateNote(note.id, {
-                ...(merged.pulledInline > 0 ? { content: merged.content } : {}),
-                ...(merged.pulledChecklist > 0 ? { checklistItems: cleanItems } : {}),
-              });
-              setSaveState('saved');
-              setShowRolloverPreview(false);
-              setRolloverDeselectedIds(new Set());
-              toast.success(
-                `Rolled over ${totalPulled} ${totalPulled === 1 ? 'task' : 'tasks'} from ${rollover.sourceDateLabel}`
-              );
-            } catch {
-              setSaveState('dirty');
-              toast.error('Failed to roll over tasks');
-            } finally {
-              setPullingRollover(false);
-            }
-          };
-
-          return (
+        !isRolloverDismissedToday(userId, todayDateKey, rollover.sourceDateKey) && (
             <div className="px-4 py-2 bg-indigo-50/85 dark:bg-indigo-950/35 border-b border-indigo-200/80 dark:border-indigo-900/60 shrink-0 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex items-center gap-2 text-indigo-950 dark:text-indigo-100 min-w-0">
@@ -2157,21 +2186,19 @@ export default function NoteEditorPane({
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
-                    disabled={pullingRollover || chosenTasks.length === 0}
-                    onClick={() => void handlePullRollover()}
+                    disabled={chosenTasks.length === 0}
+                    onClick={handlePullRollover}
                     className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold disabled:opacity-50 transition-colors"
                   >
-                    {pullingRollover
-                      ? 'Pulling...'
-                      : showRolloverPreview
+                    {showRolloverPreview
                         ? `Pull Selected (${chosenTasks.length})`
                         : `Pull All (${rollover.tasks.length})`}
                   </button>
                   <button
                     type="button"
                     onClick={() => {
-                      dismissRolloverToday(userId, todayDateKey, sourceKey);
-                      setDismissedRolloverKey(`${todayDateKey}:${sourceKey}`);
+                      dismissRolloverToday(userId, todayDateKey, rollover.sourceDateKey ?? '');
+                      setDismissedRolloverKey(`${todayDateKey}:${rollover.sourceDateKey}`);
                     }}
                     title="Dismiss for today"
                     className="p-1 rounded text-indigo-500 hover:bg-indigo-200/50 dark:hover:bg-indigo-900/50 transition-colors"
@@ -2215,8 +2242,7 @@ export default function NoteEditorPane({
                 </div>
               )}
             </div>
-          );
-        })()}
+          )}
 
       {/* Editor & Preview Area */}
       <div className="flex-1 min-h-0 flex overflow-hidden relative">

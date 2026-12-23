@@ -326,8 +326,8 @@ function parseMonthBounds(monthStr: string): { start: string; end: string } | nu
 export async function hydrateNotes(db: D1Database, noteRows: NoteRow[]) {
   if (noteRows.length === 0) return [];
 
-  const noteIds = noteRows.map((n) => n.id);
-  const notePlaceholders = noteIds.map(() => "?").join(",");
+  // D1 allows at most 100 bound values per query, so ids go in as one JSON list.
+  const noteIds = JSON.stringify(noteRows.map((n) => n.id));
 
   const folderIds = Array.from(
     new Set(noteRows.map((n) => n.folderId).filter((id): id is number => id !== null))
@@ -337,9 +337,9 @@ export async function hydrateNotes(db: D1Database, noteRows: NoteRow[]) {
     folderIds.length > 0
       ? db
           .prepare(
-            `SELECT * FROM "Folder" WHERE "id" IN (${folderIds.map(() => "?").join(",")})`
+            `SELECT * FROM "Folder" WHERE "id" IN (SELECT "value" FROM json_each(?))`
           )
-          .bind(...folderIds)
+          .bind(JSON.stringify(folderIds))
           .all<FolderRow>()
       : Promise.resolve({ results: [] as FolderRow[] }),
     db
@@ -347,21 +347,21 @@ export async function hydrateNotes(db: D1Database, noteRows: NoteRow[]) {
         `SELECT nt."noteId", nt."tagId", t."id" AS "tag_id", t."name" AS "tag_name", t."color" AS "tag_color", t."userId" AS "tag_userId"
          FROM "NoteTag" nt
          JOIN "Tag" t ON t."id" = nt."tagId"
-         WHERE nt."noteId" IN (${notePlaceholders})`
+         WHERE nt."noteId" IN (SELECT "value" FROM json_each(?))`
       )
-      .bind(...noteIds)
+      .bind(noteIds)
       .all<NoteTagJoinedRow>(),
     db
       .prepare(
-        `SELECT * FROM "Reminder" WHERE "noteId" IN (${notePlaceholders}) ORDER BY "remindAt" ASC`
+        `SELECT * FROM "Reminder" WHERE "noteId" IN (SELECT "value" FROM json_each(?)) ORDER BY "remindAt" ASC`
       )
-      .bind(...noteIds)
+      .bind(noteIds)
       .all<ReminderRow>(),
     db
       .prepare(
-        `SELECT * FROM "ChecklistItem" WHERE "noteId" IN (${notePlaceholders}) ORDER BY "position" ASC, "id" ASC`
+        `SELECT * FROM "ChecklistItem" WHERE "noteId" IN (SELECT "value" FROM json_each(?)) ORDER BY "position" ASC, "id" ASC`
       )
-      .bind(...noteIds)
+      .bind(noteIds)
       .all<ChecklistRow>(),
   ]);
 
@@ -551,7 +551,7 @@ export async function handleListNotes(
   if (search && search.trim()) {
     const like = `%${search.trim().toLowerCase()}%`;
     conditions.push(
-      `(LOWER(n."title") LIKE ? OR LOWER(n."content") LIKE ? OR EXISTS (SELECT 1 FROM "ChecklistItem" ci WHERE ci."noteId" = n."id" AND LOWER(ci."text") LIKE ?))`
+      `(LOWER(n."title") LIKE ? OR LOWER(n."content") LIKE ? OR (instr(n."content", '${ENCRYPTED_PREFIX}') <> 1 AND EXISTS (SELECT 1 FROM "ChecklistItem" ci WHERE ci."noteId" = n."id" AND LOWER(ci."text") LIKE ?)))`
     );
     binds.push(like, like, like);
   }
@@ -736,9 +736,9 @@ export async function handleCreateNote(
     if (rawIds.length > 0) {
       const validTags = await db
         .prepare(
-          `SELECT "id" FROM "Tag" WHERE "userId" = ? AND "id" IN (${rawIds.map(() => "?").join(",")})`
+          `SELECT "id" FROM "Tag" WHERE "userId" = ? AND "id" IN (SELECT "value" FROM json_each(?))`
         )
-        .bind(userId, ...rawIds)
+        .bind(userId, JSON.stringify(rawIds))
         .all<{ id: number }>();
 
       const stmts = validTags.results.map((t) =>
@@ -789,6 +789,22 @@ export async function handleUpdateNote(
     return json({ error: "Note not found" }, 404, cors);
   }
 
+  // The editor says which version it started from. If the note has changed since,
+  // send that newer version back so the app can combine the two.
+  if (
+    typeof body.baseUpdatedAt === "string" &&
+    body.baseUpdatedAt !== existing.updatedAt
+  ) {
+    return json(
+      {
+        error: "Changed on another device",
+        current: await getHydratedNoteById(db, storage, userId, noteId),
+      },
+      409,
+      cors
+    );
+  }
+
   if (body.folderId !== undefined && body.folderId !== null) {
     const folder = await db
       .prepare(`SELECT "id" FROM "Folder" WHERE "id" = ? AND "userId" = ?`)
@@ -810,6 +826,32 @@ export async function handleUpdateNote(
     typeof body.content === "string" && !isChunkedPlaceholder(body.content);
   const nextContent = contentProvided ? (body.content as string) : existing.content;
   const shouldCheckAutoVersion = typeof body.title === "string" || contentProvided;
+  const isLocking = contentProvided && nextContent.startsWith(ENCRYPTED_PREFIX);
+  const skipReadableVersion =
+    isLocking && !existing.content.startsWith(ENCRYPTED_PREFIX);
+  // Both devices changed the same lines: the other device's text must survive.
+  const keepOverwritten =
+    body.keepOverwritten === true && shouldCheckAutoVersion && !skipReadableVersion;
+
+  if (keepOverwritten && !isVersionableContent(existing.content)) {
+    // Too big for version history, so it becomes a note of its own.
+    const copy = await handleCreateNote(
+      db,
+      storage,
+      userId,
+      {
+        title: `${existing.title.slice(0, 170)} (from another device)`,
+        content: await reassembleNoteContent(db, storage, noteId, existing.content),
+        noteDate: existing.noteDate,
+        folderId: existing.folderId,
+        icon: existing.icon,
+        coverColor: existing.coverColor,
+      },
+      cors,
+      unlimited
+    );
+    if (!copy.ok) return copy;
+  }
 
   if (typeof body.title === "string") {
     sets.push(`"title" = ?`);
@@ -916,12 +958,22 @@ export async function handleUpdateNote(
     binds.push(body.isFavorite ? 1 : 0);
   }
 
-  const now = new Date().toISOString();
+  // Always later than the version it replaces, so a version is never reused.
+  const now = new Date(
+    Math.max(Date.now(), (Date.parse(existing.updatedAt) || 0) + 1)
+  ).toISOString();
 
-  const isLocking = contentProvided && nextContent.startsWith(ENCRYPTED_PREFIX);
-  const skipReadableVersion =
-    isLocking && !existing.content.startsWith(ENCRYPTED_PREFIX);
-  if (shouldCheckAutoVersion && !skipReadableVersion) {
+  if (keepOverwritten && isVersionableContent(existing.content)) {
+    await insertNoteVersion(
+      db,
+      userId,
+      noteId,
+      existing.title,
+      existing.content,
+      "From another device",
+      now
+    );
+  } else if (shouldCheckAutoVersion && !skipReadableVersion) {
     await maybeRecordAutoVersion(db, existing, nextTitle, nextContent, now);
   }
 
@@ -967,9 +1019,9 @@ export async function handleUpdateNote(
     if (rawIds.length > 0) {
       const validTags = await db
         .prepare(
-          `SELECT "id" FROM "Tag" WHERE "userId" = ? AND "id" IN (${rawIds.map(() => "?").join(",")})`
+          `SELECT "id" FROM "Tag" WHERE "userId" = ? AND "id" IN (SELECT "value" FROM json_each(?))`
         )
-        .bind(userId, ...rawIds)
+        .bind(userId, JSON.stringify(rawIds))
         .all<{ id: number }>();
       const stmts = validTags.results.map((t) =>
         db

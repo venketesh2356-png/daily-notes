@@ -59,6 +59,8 @@ export default function LockNoteModal({
     try {
       await onRelockNow();
       onClose();
+    } catch {
+      setError('Could not lock the note. Nothing was lost; please try again.');
     } finally {
       setBusy(false);
     }
@@ -73,6 +75,8 @@ export default function LockNoteModal({
     try {
       await onRemoveEncryption();
       onClose();
+    } catch {
+      setError('Could not remove the lock. Nothing was lost; please try again.');
     } finally {
       setBusy(false);
     }

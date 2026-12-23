@@ -43,6 +43,8 @@ import {
   reassembleNoteContent,
 } from "./notes";
 
+// D1 rows hold at most 2 MB.
+const MAX_MODULE_BYTES = 1_500_000;
 const DISPOSABLE_EMAIL_DOMAINS = new Set([
   "mailinator.com",
   "guerrillamail.com",
@@ -2258,19 +2260,29 @@ export default {
           );
         }
         if (method === "PUT") {
-          const body = await parseJsonBody<{ data?: unknown }>(request);
+          const body = await parseJsonBody<{
+            data?: unknown;
+            baseUpdatedAt?: unknown;
+          }>(request);
           const payload = body.data ?? null;
           const serialized = JSON.stringify(payload);
-          if (serialized.length > 350_000) {
+          const incomingBytes = new TextEncoder().encode(serialized).byteLength;
+          if (incomingBytes > MAX_MODULE_BYTES) {
             return json(
-              { error: "Module data too large (max 350 KB)" },
+              { error: "This tool is full (1.5 MB limit). Delete something to save new changes." },
               413,
               cors
             );
           }
-          if (!isAdmin) {
+          const current = await env.DB.prepare(
+            `SELECT "data", "updatedAt" FROM "WorkspaceModule" WHERE "userId" = ? AND "moduleKey" = ?`
+          )
+            .bind(userId, moduleKey)
+            .first<{ data: string; updatedAt: string }>();
+          if (!isAdmin && incomingBytes > (current?.data.length ?? 0)) {
             const usage = await getUserUsage(env.DB, userId, false);
-            if (usage.usedBytes + serialized.length > MAX_USER_STORAGE_BYTES) {
+            const growth = incomingBytes - (current?.data.length ?? 0);
+            if (usage.usedBytes + growth > MAX_USER_STORAGE_BYTES) {
               return json(
                 { error: "Storage quota exceeded (15 MB free limit)" },
                 413,
@@ -2278,16 +2290,50 @@ export default {
               );
             }
           }
-          const now = new Date().toISOString();
-          await env.DB.prepare(
+          // Always later than the version it replaces, so a version is never reused.
+          const now = new Date(
+            Math.max(Date.now(), (Date.parse(current?.updatedAt ?? "") || 0) + 1)
+          ).toISOString();
+          // Apps that say which version they edited must not overwrite a newer one.
+          // Older open pages send no version and keep the previous behaviour.
+          const checksVersion = body.baseUpdatedAt !== undefined;
+          const base =
+            typeof body.baseUpdatedAt === "string" ? body.baseUpdatedAt : null;
+          const res = await env.DB.prepare(
             `INSERT INTO "WorkspaceModule" ("userId", "moduleKey", "data", "updatedAt")
              VALUES (?, ?, ?, ?)
              ON CONFLICT("userId", "moduleKey") DO UPDATE SET
                "data" = excluded."data",
-               "updatedAt" = excluded."updatedAt"`
+               "updatedAt" = excluded."updatedAt"
+             ${checksVersion ? `WHERE "WorkspaceModule"."updatedAt" = ?` : ""}`
           )
-            .bind(userId, moduleKey, serialized, now)
+            .bind(
+              userId,
+              moduleKey,
+              serialized,
+              now,
+              ...(checksVersion ? [base ?? ""] : [])
+            )
             .run();
+          if (checksVersion && Number(res.meta.changes ?? 0) === 0) {
+            const latest = await env.DB.prepare(
+              `SELECT "data", "updatedAt" FROM "WorkspaceModule" WHERE "userId" = ? AND "moduleKey" = ?`
+            )
+              .bind(userId, moduleKey)
+              .first<{ data: string; updatedAt: string }>();
+            return json(
+              {
+                error: "Changed on another device",
+                current: {
+                  key: moduleKey,
+                  data: latest ? JSON.parse(latest.data) : null,
+                  updatedAt: latest?.updatedAt ?? null,
+                },
+              },
+              409,
+              cors
+            );
+          }
           return json(
             { key: moduleKey, data: payload, updatedAt: now },
             200,
@@ -2365,9 +2411,10 @@ export default {
         await deleteR2Keys(env.STORAGE, keys);
       }
 
-      const placeholders = keys.map(() => "?").join(",");
-      await env.DB.prepare(`DELETE FROM "R2Object" WHERE "key" IN (${placeholders})`)
-        .bind(...keys)
+      await env.DB.prepare(
+        `DELETE FROM "R2Object" WHERE "key" IN (SELECT "value" FROM json_each(?))`
+      )
+        .bind(JSON.stringify(keys))
         .run();
     };
 

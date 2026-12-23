@@ -1,3 +1,5 @@
+import { plainChecklist, type PlainChecklistItem } from './merge.ts';
+
 export const ENCRYPTED_NOTE_MARKER = '<!--DAILY_NOTES_ENCRYPTED_V1-->';
 const PBKDF2_ITERATIONS = 150_000;
 
@@ -124,6 +126,45 @@ export async function encryptNoteContent(
   };
 
   return `${ENCRYPTED_NOTE_MARKER}\n${JSON.stringify(envelope)}`;
+}
+
+const LOCKED_CHECKLIST = '\n<!--DAILY_NOTES_LOCKED_CHECKLIST:';
+
+export interface LockedNote {
+  content: string;
+  checklistItems: PlainChecklistItem[];
+}
+
+/** Lock a note's text and checklist together. */
+export function encryptLockedNote(
+  note: LockedNote,
+  passphrase: string,
+  hint?: string
+): Promise<string> {
+  const items = plainChecklist(note.checklistItems);
+  const checklist = items.length
+    ? `${LOCKED_CHECKLIST}${encodeURIComponent(JSON.stringify(items))}-->`
+    : '';
+  return encryptNoteContent(note.content + checklist, passphrase, hint);
+}
+
+export async function decryptLockedNote(
+  encrypted: string,
+  passphrase: string
+): Promise<LockedNote> {
+  const plain = await decryptNoteContent(encrypted, passphrase);
+  const at = plain.lastIndexOf(LOCKED_CHECKLIST);
+  if (at === -1 || !plain.endsWith('-->')) {
+    return { content: plain, checklistItems: [] };
+  }
+  try {
+    const items = JSON.parse(
+      decodeURIComponent(plain.slice(at + LOCKED_CHECKLIST.length, -3))
+    ) as PlainChecklistItem[];
+    return { content: plain.slice(0, at), checklistItems: plainChecklist(items) };
+  } catch {
+    return { content: plain, checklistItems: [] };
+  }
 }
 
 export async function decryptNoteContent(
