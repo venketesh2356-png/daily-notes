@@ -2,6 +2,8 @@ export interface User {
   id: number;
   email: string;
   createdAt?: string;
+  /** False for accounts that can only sign in with Google. */
+  hasPassword?: boolean;
 }
 
 export interface Folder {

@@ -22,6 +22,7 @@ import {
   SunIcon,
   WrenchIcon,
 } from '../components/ui/Icons';
+import GoogleSignInButton from '../components/ui/GoogleSignInButton';
 import type { User } from '../types';
 
 interface LoginProps {
@@ -202,6 +203,26 @@ export default function Login({ onLogin }: LoginProps) {
     }
   };
 
+  const handleGoogle = async (credential: string) => {
+    setError('');
+    setLoading(true);
+    try {
+      const data = await authApi.google(credential, inviteCode.trim() || undefined);
+      localStorage.setItem('authToken', data.token);
+      onLogin(data.token, data.user);
+    } catch (err: unknown) {
+      setError(
+        (err as { response?: { data?: { error?: string } } })?.response?.data?.error ||
+          'Google sign-in failed. Please try again.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Without password sign-up, Google confirms the email and there is no form to fill in.
+  const googleOnlySignup = mode === 'signup' && !config.passwordSignupEnabled;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -344,7 +365,7 @@ export default function Login({ onLogin }: LoginProps) {
           <div className="flex items-center gap-2 text-[11px] text-zinc-500 dark:text-zinc-400 pt-1">
             <ShieldIcon size={13} className="text-emerald-500 shrink-0" />
             <span>
-              PBKDF2-SHA256 Auth · Personal Recovery Key · Sandboxed HTML · 15 MB Free Cloud Storage
+              Google Sign-In · PBKDF2-SHA256 Auth · Sandboxed HTML · 15 MB Free Cloud Storage
             </span>
           </div>
         </section>
@@ -455,13 +476,35 @@ export default function Login({ onLogin }: LoginProps) {
                     {mode === 'reset'
                       ? 'Enter your email, saved DN-XXXX Recovery Key, and a new password.'
                       : mode === 'signup'
-                      ? 'Sign up in seconds — includes a personal Recovery Key.'
+                      ? googleOnlySignup
+                        ? 'Google confirms your email, so there is no new password to remember.'
+                        : 'Sign up in seconds — includes a personal Recovery Key.'
                       : 'Sign in to access your Command Hub and synced tools.'}
                   </p>
                 </div>
 
                 <form onSubmit={handleSubmit} className="space-y-4">
-                  <div>
+                  {mode !== 'reset' &&
+                    config.googleClientId &&
+                    (mode === 'signin' || config.publicSignupEnabled) && (
+                      <div className={googleOnlySignup ? 'py-2' : 'space-y-4'}>
+                        <GoogleSignInButton
+                          clientId={config.googleClientId}
+                          dark={theme === 'dark'}
+                          text={mode === 'signup' ? 'signup_with' : 'continue_with'}
+                          onCredential={(credential) => void handleGoogle(credential)}
+                        />
+                        {!googleOnlySignup && (
+                          <div className="flex items-center gap-3 text-[11px] text-zinc-400">
+                            <span className="h-px flex-1 bg-zinc-200 dark:bg-zinc-800" />
+                            or use your password
+                            <span className="h-px flex-1 bg-zinc-200 dark:bg-zinc-800" />
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                  {!googleOnlySignup && <div>
                     <label className="block text-xs font-medium uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-1.5">
                       Email
                     </label>
@@ -474,9 +517,9 @@ export default function Login({ onLogin }: LoginProps) {
                       className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-zinc-200 dark:border-zinc-700/80 bg-white dark:bg-[#0f1117] text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500 transition"
                       placeholder="you@example.com"
                     />
-                  </div>
+                  </div>}
 
-                  {mode === 'reset' ? (
+                  {googleOnlySignup ? null : mode === 'reset' ? (
                     <>
                       <div>
                         <label className="block text-xs font-medium uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-1.5">
@@ -553,7 +596,7 @@ export default function Login({ onLogin }: LoginProps) {
                     </div>
                   )}
 
-                  {mode === 'signup' && (
+                  {mode === 'signup' && !googleOnlySignup && (
                     <div
                       aria-hidden="true"
                       style={{ position: 'absolute', left: '-9999px', top: 'auto' }}
@@ -571,7 +614,7 @@ export default function Login({ onLogin }: LoginProps) {
                     </div>
                   )}
 
-                  {mode === 'signup' && config.turnstileSiteKey && (
+                  {mode === 'signup' && !googleOnlySignup && config.turnstileSiteKey && (
                     <div ref={turnstileContainerRef} className="flex justify-center pt-1" />
                   )}
 
@@ -587,7 +630,7 @@ export default function Login({ onLogin }: LoginProps) {
                     </div>
                   )}
 
-                  <button
+                  {!googleOnlySignup && <button
                     type="submit"
                     disabled={
                       loading ||
@@ -605,7 +648,7 @@ export default function Login({ onLogin }: LoginProps) {
                       : mode === 'signup'
                       ? 'Create Account'
                       : 'Sign In'}
-                  </button>
+                  </button>}
                 </form>
 
                 <div className="mt-6 pt-5 border-t border-zinc-200/80 dark:border-zinc-800 text-center space-y-2.5">

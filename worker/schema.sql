@@ -5,8 +5,11 @@ CREATE TABLE IF NOT EXISTS "User" (
   "email" TEXT NOT NULL UNIQUE,
   "password" TEXT NOT NULL,
   "createdAt" TEXT NOT NULL,
-  "tokenVersion" INTEGER NOT NULL DEFAULT 0
+  "tokenVersion" INTEGER NOT NULL DEFAULT 0,
+  "googleSub" TEXT
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS "User_googleSub_key" ON "User"("googleSub");
 
 CREATE TABLE IF NOT EXISTS "Folder" (
   "id" INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -196,6 +196,108 @@ describe('login', () => {
   });
 });
 
+describe('Google sign-in', () => {
+  const google = (claims, options) =>
+    api('POST', '/auth/google', { body: { credential: server.googleCredential(claims, options) } });
+  const person = (domain = 'gmail.com') => {
+    const id = `g${++counter}`;
+    return { sub: id, email: `${id}@${domain}` };
+  };
+
+  test('creates an account once, then signs in to the same one', async () => {
+    const me = person();
+    const first = await google(me);
+    assert.equal(first.status, 201, JSON.stringify(first.body));
+    assert.equal(first.body.user.email, me.email);
+    assert.equal(first.body.user.hasPassword, false);
+    await newNote(first.body.token);
+
+    // Google can change an address; the account follows the Google ID.
+    const again = await google({ ...me, email: `new-${me.email}` });
+    assert.equal(again.status, 200);
+    assert.equal(again.body.user.id, first.body.user.id);
+    const verify = await api('GET', '/auth/verify', { token: again.body.token });
+    assert.equal(verify.body.user.hasPassword, false);
+  });
+
+  test('refuses forged, expired, unverified and other-app credentials', async () => {
+    const me = person();
+    const now = Math.floor(Date.now() / 1000);
+    for (const [why, claims, options] of [
+      ['forged', {}, { forged: true }],
+      ['unsigned', {}, { header: { alg: 'none' } }],
+      ['expired', { exp: now - 3600 }],
+      ['other app', { aud: 'someone-else.apps.googleusercontent.com' }],
+      ['other issuer', { iss: 'https://evil.example' }],
+      ['unverified email', { email_verified: false }],
+    ]) {
+      assert.equal((await google({ ...me, ...claims }, options)).status, 401, why);
+    }
+    assert.equal((await api('POST', '/auth/google', { body: { credential: 'junk' } })).status, 401);
+    assert.equal((await google(me)).status, 201);
+  });
+
+  test('links an existing Gmail account and keeps its password', async () => {
+    const me = person();
+    const existing = await api('POST', '/auth/register', {
+      body: { email: me.email, password: PASSWORD },
+    });
+    const linked = await google(me);
+    assert.equal(linked.status, 200);
+    assert.equal(linked.body.user.id, existing.body.user.id);
+    assert.equal(linked.body.user.hasPassword, true);
+    const login = await api('POST', '/auth/login', {
+      body: { email: me.email, password: PASSWORD },
+    });
+    assert.equal(login.status, 200);
+    // A different Google account with the same address does not get in.
+    assert.equal((await google({ ...me, sub: 'someone-else' })).status, 409);
+  });
+
+  test('does not take over an account whose mailbox Google does not run', async () => {
+    const me = person('example.com');
+    await api('POST', '/auth/register', { body: { email: me.email, password: PASSWORD } });
+    assert.equal((await google(me)).status, 409);
+  });
+
+  test('a Google-only account has no password to log in with', async () => {
+    const me = person();
+    await google(me);
+    for (const password of ['', 'anything']) {
+      const res = await api('POST', '/auth/login', { body: { email: me.email, password } });
+      assert.ok([400, 401].includes(res.status), `status ${res.status}`);
+    }
+  });
+
+  test('deleting a Google-only account needs a fresh sign-in by its owner', async () => {
+    const me = person();
+    const { token } = (await google(me)).body;
+    const remove = async (body) => (await api('DELETE', '/auth/account', { token, body })).status;
+    const old = Math.floor(Date.now() / 1000) - 600;
+
+    assert.equal(await remove({ password: '' }), 403);
+    assert.equal(await remove({ googleCredential: server.googleCredential(person()) }), 403);
+    assert.equal(await remove({ googleCredential: server.googleCredential({ ...me, iat: old }) }), 403);
+    assert.equal(await remove({ googleCredential: server.googleCredential(me) }), 200);
+    assert.equal((await api('GET', '/notes', { token })).status, 401);
+  });
+
+  test('password sign-up is off unless it is turned on', async () => {
+    const main = server;
+    server = await startServer({ passwordSignup: false });
+    try {
+      const res = await api('POST', '/auth/register', {
+        body: { email: 'unproven@example.com', password: PASSWORD },
+      });
+      assert.equal(res.status, 403);
+      assert.equal((await google(person())).status, 201);
+    } finally {
+      await server.stop();
+      server = main;
+    }
+  });
+});
+
 describe('saving notes', () => {
   test('a note and its checklist are saved and can be edited', async () => {
     const { token } = await newUser();

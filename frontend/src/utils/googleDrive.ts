@@ -59,10 +59,17 @@ interface GisGlobal {
       }) => GisTokenClient;
       revoke?: (token: string, done?: () => void) => void;
     };
+    id?: {
+      initialize: (config: {
+        client_id: string;
+        callback: (response: { credential: string }) => void;
+      }) => void;
+      renderButton: (parent: HTMLElement, options: Record<string, unknown>) => void;
+    };
   };
 }
 
-type WindowWithGis = Window & { google?: GisGlobal };
+export type WindowWithGis = Window & { google?: GisGlobal };
 
 export class DriveAuthError extends Error {
   constructor(message: string) {

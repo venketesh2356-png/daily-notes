@@ -49,11 +49,16 @@ For a database created before 2026-12-23, run this once before deploying:
 
 ```bash
 npx wrangler d1 execute daily-notes-db --remote --file=migrations/2026-12-23-token-version.sql
+npx wrangler d1 execute daily-notes-db --remote --file=migrations/2026-12-23-google-sign-in.sql
 ```
 
-`ADMIN_EMAILS` accounts skip storage limits. The app does not verify email addresses, so only list an email that already has an account.
+New accounts are created with **Continue with Google**, which proves who owns the email. Existing password logins keep working. Each web address must be listed under **Authorized JavaScript origins** for `GOOGLE_CLIENT_ID` in Google Cloud Console, including `http://localhost:5173` for local development, and the OAuth consent screen must be published for people outside its test list to sign in.
 
-If you allow a new web address, add it to `CORS_ORIGINS` in `worker/wrangler.jsonc`.
+Password sign-up is off. Setting `PASSWORD_SIGNUP_ENABLED` to `"true"` turns it back on, but those email addresses are not verified: someone could register another person's Gmail address first and keep access after the owner links Google.
+
+`ADMIN_EMAILS` accounts skip storage limits. Only list an email whose account belongs to that person.
+
+If you allow a new web address, add it to `CORS_ORIGINS` in `worker/wrangler.jsonc` and to the Google origins above.
 
 ---
 

@@ -4,6 +4,8 @@ import toast from 'react-hot-toast';
 import { authApi, downloadRecoveryKeyFile } from '../../api/auth';
 import type { Folder, User } from '../../types';
 import { formatByteSize } from '../../utils/htmlImport';
+import { useUIStore } from '../../store/uiStore';
+import GoogleSignInButton from '../ui/GoogleSignInButton';
 import GoogleDriveSyncSection from './GoogleDriveSyncSection';
 import {
   importMarkdownFiles,
@@ -55,6 +57,9 @@ export default function SettingsModal({
   onStartTour,
   onOpenShareCapture,
 }: SettingsModalProps) {
+  const theme = useUIStore((s) => s.theme);
+  // Accounts created with Google have no password to change or confirm with.
+  const hasPassword = user.hasPassword !== false;
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -92,6 +97,12 @@ export default function SettingsModal({
     queryKey: ['auth', 'recovery-key'],
     queryFn: () => authApi.getRecoveryKeyStatus(),
     enabled: open,
+  });
+
+  const { data: authConfig } = useQuery({
+    queryKey: ['auth', 'config'],
+    queryFn: () => authApi.getConfig(),
+    enabled: open && !hasPassword,
   });
 
   if (!open) return null;
@@ -207,12 +218,12 @@ export default function SettingsModal({
     }
   };
 
-  const handleDeleteAccount = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!deletePassword) return;
+  const deleteAccount = async (
+    confirmation: { password: string } | { googleCredential: string }
+  ) => {
     setDeleting(true);
     try {
-      await authApi.deleteAccount(deletePassword);
+      await authApi.deleteAccount(confirmation);
       toast.success('Account permanently deleted');
       onAccountDeleted();
     } catch (err: unknown) {
@@ -223,6 +234,11 @@ export default function SettingsModal({
     } finally {
       setDeleting(false);
     }
+  };
+
+  const handleDeleteAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (hasPassword && deletePassword) await deleteAccount({ password: deletePassword });
   };
 
   const handleRegenerateRecoveryKey = async (e: React.FormEvent) => {
@@ -386,6 +402,20 @@ export default function SettingsModal({
           {/* Bring Your Own Google Drive Sync */}
           <GoogleDriveSyncSection onWorkspaceImported={onWorkspaceImported} />
 
+          {!hasPassword && (
+            <section className="space-y-2">
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                <KeyIcon size={13} />
+                <span>Sign-in</span>
+              </div>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                You sign in with Google ({user.email}), so there is no separate password here.
+              </p>
+            </section>
+          )}
+
+          {hasPassword && (
+            <>
           {/* Change Password */}
           <section className="space-y-3">
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
@@ -507,6 +537,8 @@ export default function SettingsModal({
               </button>
             </form>
           </section>
+            </>
+          )}
 
           {/* Backup, Restore & Import */}
           <section className="pt-5 border-t border-zinc-200/80 dark:border-zinc-800 space-y-3">
@@ -771,6 +803,7 @@ export default function SettingsModal({
                 onSubmit={handleDeleteAccount}
                 className="p-3 rounded-xl border border-rose-200 dark:border-rose-900/70 bg-rose-50/50 dark:bg-rose-950/20 space-y-2.5"
               >
+                {hasPassword ? (
                 <input
                   type="password"
                   value={deletePassword}
@@ -779,7 +812,22 @@ export default function SettingsModal({
                   placeholder="Enter your password to confirm deletion"
                   className="w-full px-3 py-2 text-xs rounded-lg border border-rose-300 dark:border-rose-800 bg-white dark:bg-[#0f1117] text-zinc-900 dark:text-zinc-100 focus:outline-none"
                 />
+                ) : (
+                  <>
+                    <p className="text-xs text-rose-700 dark:text-rose-300">
+                      Choosing your Google account below deletes your Daily Notes account right away.
+                    </p>
+                    <GoogleSignInButton
+                      clientId={authConfig?.googleClientId}
+                      dark={theme === 'dark'}
+                      onCredential={(googleCredential) => {
+                        if (!deleting) void deleteAccount({ googleCredential });
+                      }}
+                    />
+                  </>
+                )}
                 <div className="flex items-center gap-2">
+                  {hasPassword && (
                   <button
                     type="submit"
                     disabled={deleting}
@@ -787,6 +835,7 @@ export default function SettingsModal({
                   >
                     {deleting ? 'Deleting...' : 'Permanently Delete Account'}
                   </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {

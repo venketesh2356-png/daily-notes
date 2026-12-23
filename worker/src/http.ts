@@ -10,6 +10,10 @@ export interface WorkerEnv extends Cloudflare.Env {
   TURNSTILE_SECRET_KEY?: string;
   MAX_TOTAL_USERS?: string;
   GOOGLE_CLIENT_ID?: string;
+  /** Only set by tests. */
+  GOOGLE_CERTS_URL?: string;
+  /** Password sign-up cannot prove who owns an email, so it is off unless "true". */
+  PASSWORD_SIGNUP_ENABLED?: string;
   R2_ACCOUNT_ID?: string;
   R2_ACCESS_KEY_ID?: string;
   R2_SECRET_ACCESS_KEY?: string;

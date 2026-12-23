@@ -5,6 +5,7 @@ import {
   signJwt,
   verifyPassword,
 } from "./crypto";
+import { verifyGoogleCredential } from "./google";
 import {
   buildCorsHeaders,
   getClientIp,
@@ -274,6 +275,74 @@ async function checkRateLimit(
   return { allowed: true, retryAfterSec: 0 };
 }
 
+/** Limits on creating accounts. Returns the refusal, or null when sign-up may go ahead. */
+async function checkSignupRate(
+  request: Request,
+  env: WorkerEnv,
+  cors: Record<string, string>
+): Promise<Response | null> {
+  const clientIp = getClientIp(request);
+  const rlHour = await checkRateLimit(
+    env.DB,
+    `reg:${clientIp}`,
+    3,
+    60 * 60 * 1000
+  );
+  if (!rlHour.allowed) {
+    return json(
+      { error: "Too many signup attempts. Please try again later." },
+      429,
+      { ...cors, "Retry-After": String(rlHour.retryAfterSec) }
+    );
+  }
+  const rlDay = await checkRateLimit(
+    env.DB,
+    `regd:${clientIp}`,
+    5,
+    24 * 60 * 60 * 1000
+  );
+  if (!rlDay.allowed) {
+    return json(
+      { error: "Daily signup limit reached for this network." },
+      429,
+      { ...cors, "Retry-After": String(rlDay.retryAfterSec) }
+    );
+  }
+  return null;
+}
+
+async function checkSignupAllowed(
+  inviteCode: unknown,
+  env: WorkerEnv,
+  cors: Record<string, string>
+): Promise<Response | null> {
+  if (env.INVITE_CODE && env.INVITE_CODE.trim()) {
+    const supplied =
+      typeof inviteCode === "string" ? inviteCode.trim() : "";
+    if (supplied !== env.INVITE_CODE.trim()) {
+      return json(
+        { error: "A valid invite code is required to register" },
+        403,
+        cors
+      );
+    }
+  }
+
+  const maxUsersRaw = env.MAX_TOTAL_USERS ? parseInt(env.MAX_TOTAL_USERS, 10) : 0;
+  if (Number.isFinite(maxUsersRaw) && maxUsersRaw > 0) {
+    const countRow = await env.DB.prepare(`SELECT COUNT(*) AS "cnt" FROM "User"`)
+      .first<{ cnt: number | null }>();
+    if (Number(countRow?.cnt ?? 0) >= maxUsersRaw) {
+      return json(
+        { error: "Public beta capacity reached. Please check back soon." },
+        403,
+        cors
+      );
+    }
+  }
+  return null;
+}
+
 interface ShareRow {
   id: number;
   noteId: number;
@@ -380,6 +449,7 @@ export default {
             inviteCodeRequired: Boolean(env.INVITE_CODE && env.INVITE_CODE.trim()),
             turnstileSiteKey: env.TURNSTILE_SITE_KEY?.trim() || null,
             googleClientId: env.GOOGLE_CLIENT_ID?.trim() || null,
+            passwordSignupEnabled: env.PASSWORD_SIGNUP_ENABLED === "true",
           },
           200,
           cors
@@ -395,34 +465,17 @@ export default {
             cors
           );
         }
+        if (env.PASSWORD_SIGNUP_ENABLED !== "true") {
+          return json(
+            { error: "Create your account with Google so we can confirm your email" },
+            403,
+            cors
+          );
+        }
 
         const clientIp = getClientIp(request);
-        const rlHour = await checkRateLimit(
-          env.DB,
-          `reg:${clientIp}`,
-          3,
-          60 * 60 * 1000
-        );
-        if (!rlHour.allowed) {
-          return json(
-            { error: "Too many signup attempts. Please try again later." },
-            429,
-            { ...cors, "Retry-After": String(rlHour.retryAfterSec) }
-          );
-        }
-        const rlDay = await checkRateLimit(
-          env.DB,
-          `regd:${clientIp}`,
-          5,
-          24 * 60 * 60 * 1000
-        );
-        if (!rlDay.allowed) {
-          return json(
-            { error: "Daily signup limit reached for this network." },
-            429,
-            { ...cors, "Retry-After": String(rlDay.retryAfterSec) }
-          );
-        }
+        const limited = await checkSignupRate(request, env, cors);
+        if (limited) return limited;
 
         const body = await parseJsonBody<{
           email?: string;
@@ -461,30 +514,8 @@ export default {
           }
         }
 
-        if (env.INVITE_CODE && env.INVITE_CODE.trim()) {
-          const supplied =
-            typeof body.inviteCode === "string" ? body.inviteCode.trim() : "";
-          if (supplied !== env.INVITE_CODE.trim()) {
-            return json(
-              { error: "A valid invite code is required to register" },
-              403,
-              cors
-            );
-          }
-        }
-
-        const maxUsersRaw = env.MAX_TOTAL_USERS ? parseInt(env.MAX_TOTAL_USERS, 10) : 0;
-        if (Number.isFinite(maxUsersRaw) && maxUsersRaw > 0) {
-          const countRow = await env.DB.prepare(`SELECT COUNT(*) AS "cnt" FROM "User"`)
-            .first<{ cnt: number | null }>();
-          if (Number(countRow?.cnt ?? 0) >= maxUsersRaw) {
-            return json(
-              { error: "Public beta capacity reached. Please check back soon." },
-              403,
-              cors
-            );
-          }
-        }
+        const refused = await checkSignupAllowed(body.inviteCode, env, cors);
+        if (refused) return refused;
 
         const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
         const password = typeof body.password === "string" ? body.password : "";
@@ -535,7 +566,11 @@ export default {
           { userId, email, tokenVersion: 0 },
           getJwtSecret(env)
         );
-        return json({ user: { id: userId, email }, token, recoveryKey }, 201, cors);
+        return json(
+          { user: { id: userId, email, hasPassword: true }, token, recoveryKey },
+          201,
+          cors
+        );
       }
 
       if (method === "POST" && path === "/api/auth/login") {
@@ -580,7 +615,89 @@ export default {
           { userId: user.id, email: user.email, tokenVersion: user.tokenVersion },
           getJwtSecret(env)
         );
-        return json({ user: { id: user.id, email: user.email }, token }, 200, cors);
+        return json(
+          { user: { id: user.id, email: user.email, hasPassword: true }, token },
+          200,
+          cors
+        );
+      }
+
+      if (method === "POST" && path === "/api/auth/google") {
+        const body = await parseJsonBody<{ credential?: unknown; inviteCode?: unknown }>(
+          request
+        );
+        const google = await verifyGoogleCredential(body.credential, env);
+        if (!google) {
+          return json({ error: "Google sign-in failed. Please try again." }, 401, cors);
+        }
+
+        const user = await env.DB.prepare(
+          `SELECT "id", "email", "password", "tokenVersion", "googleSub" FROM "User"
+           WHERE "googleSub" = ? OR "email" = ?
+           ORDER BY "googleSub" = ? DESC LIMIT 1`
+        )
+          .bind(google.sub, google.email, google.sub)
+          .first<{
+            id: number;
+            email: string;
+            password: string;
+            tokenVersion: number;
+            googleSub: string | null;
+          }>();
+
+        if (user) {
+          if (user.googleSub !== google.sub) {
+            // Same email, not linked yet. Link only when Google runs the mailbox:
+            // other addresses may have changed hands since Google checked them.
+            if (user.googleSub || !google.ownsMailbox) {
+              return json(
+                { error: "This email already has an account. Sign in with your password." },
+                409,
+                cors
+              );
+            }
+            await env.DB.prepare(`UPDATE "User" SET "googleSub" = ? WHERE "id" = ?`)
+              .bind(google.sub, user.id)
+              .run();
+          }
+          const token = await signJwt(
+            { userId: user.id, email: user.email, tokenVersion: user.tokenVersion },
+            getJwtSecret(env)
+          );
+          return json(
+            {
+              user: { id: user.id, email: user.email, hasPassword: Boolean(user.password) },
+              token,
+            },
+            200,
+            cors
+          );
+        }
+
+        if (env.PUBLIC_SIGNUP_ENABLED === "false") {
+          return json({ error: "Public signups are currently paused" }, 403, cors);
+        }
+        const refused =
+          (await checkSignupAllowed(body.inviteCode, env, cors)) ??
+          (await checkSignupRate(request, env, cors));
+        if (refused) return refused;
+
+        // An empty password never verifies, so this account can only use Google.
+        const insert = await env.DB.prepare(
+          `INSERT INTO "User" ("email", "password", "createdAt", "googleSub") VALUES (?, '', ?, ?)`
+        )
+          .bind(google.email, new Date().toISOString(), google.sub)
+          .run();
+        const userId = Number(insert.meta.last_row_id);
+        const token = await signJwt(
+          { userId, email: google.email, tokenVersion: 0 },
+          getJwtSecret(env)
+        );
+        return json(
+          { user: { id: userId, email: google.email, hasPassword: false }, token },
+          201,
+          cors
+        );
       }
 
       if (method === "POST" && path === "/api/auth/reset-with-recovery-key") {
@@ -905,14 +1022,23 @@ export default {
       // Auth: verify / password / account / export
       if (method === "GET" && path === "/api/auth/verify") {
         const user = await env.DB.prepare(
-          `SELECT "id", "email", "createdAt" FROM "User" WHERE "id" = ?`
+          `SELECT "id", "email", "createdAt", "password" <> '' AS "hasPassword"
+           FROM "User" WHERE "id" = ?`
         )
           .bind(userId)
-          .first<{ id: number; email: string; createdAt: string }>();
+          .first<{ id: number; email: string; createdAt: string; hasPassword: number }>();
         if (!user) {
           return json({ error: "User not found" }, 401, cors);
         }
-        return json({ authenticated: true, userId: user.id, user }, 200, cors);
+        return json(
+          {
+            authenticated: true,
+            userId: user.id,
+            user: { ...user, hasPassword: Boolean(user.hasPassword) },
+          },
+          200,
+          cors
+        );
       }
 
       if (method === "PATCH" && path === "/api/auth/password") {
@@ -1005,19 +1131,37 @@ export default {
       }
 
       if (method === "DELETE" && path === "/api/auth/account") {
-        const body = await parseJsonBody<{ password?: string }>(request);
+        const body = await parseJsonBody<{
+          password?: string;
+          googleCredential?: unknown;
+        }>(request);
         const password = typeof body.password === "string" ? body.password : "";
-        if (!password) {
-          return json({ error: "Password confirmation is required" }, 400, cors);
-        }
-
         const user = await env.DB.prepare(
-          `SELECT "id", "password" FROM "User" WHERE "id" = ?`
+          `SELECT "id", "password", "googleSub" FROM "User" WHERE "id" = ?`
         )
           .bind(userId)
-          .first<{ id: number; password: string }>();
-        if (!user || !(await verifyPassword(password, user.password))) {
-          return json({ error: "Incorrect password" }, 403, cors);
+          .first<{ id: number; password: string; googleSub: string | null }>();
+        let confirmed = false;
+        if (user && body.googleCredential !== undefined) {
+          const google = await verifyGoogleCredential(body.googleCredential, env);
+          confirmed =
+            google !== null &&
+            google.sub === user.googleSub &&
+            google.issuedAt > Date.now() / 1000 - 5 * 60;
+        } else if (user) {
+          confirmed = await verifyPassword(password, user.password);
+        }
+        if (!confirmed) {
+          return json(
+            {
+              error:
+                body.googleCredential !== undefined
+                  ? "Confirm with the Google account you sign in with"
+                  : "Incorrect password",
+            },
+            403,
+            cors
+          );
         }
 
         const r2Rows = env.STORAGE

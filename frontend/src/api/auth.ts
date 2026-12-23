@@ -46,6 +46,7 @@ export interface AuthConfigResponse {
   inviteCodeRequired: boolean;
   turnstileSiteKey?: string | null;
   googleClientId?: string | null;
+  passwordSignupEnabled?: boolean;
 }
 
 export interface RegisterExtras {
@@ -97,6 +98,11 @@ export const authApi = {
     return res.data;
   },
 
+  google: async (credential: string, inviteCode?: string): Promise<AuthResponse> => {
+    const res = await client.post<AuthResponse>('/auth/google', { credential, inviteCode });
+    return res.data;
+  },
+
   verify: async (): Promise<VerifyResponse> => {
     const res = await client.get<VerifyResponse>('/auth/verify');
     return res.data;
@@ -142,9 +148,11 @@ export const authApi = {
     return res.data;
   },
 
-  deleteAccount: async (password: string): Promise<{ deleted: boolean }> => {
+  deleteAccount: async (
+    confirmation: { password: string } | { googleCredential: string }
+  ): Promise<{ deleted: boolean }> => {
     const res = await client.delete<{ deleted: boolean }>('/auth/account', {
-      data: { password },
+      data: confirmation,
     });
     return res.data;
   },
