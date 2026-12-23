@@ -46,9 +46,13 @@ export async function deleteR2Keys(
   }
 }
 
-export function extractR2Key(storedContent: string): string | null {
-  const match = /<!--DAILY_NOTES_CHUNKED:\d+:R2:([^>]+)-->/.exec(storedContent);
-  return match ? match[1] : null;
+// Note content is user-supplied, so a key found in it is only trusted when it is
+// this note's own file. Otherwise a note could point at another user's file.
+function extractR2Key(storedContent: string, noteId: number): string | null {
+  const match = /<!--DAILY_NOTES_CHUNKED:\d+:R2:(notes\/\d+\/(\d+)\.txt)-->/.exec(
+    storedContent
+  );
+  return match && match[2] === String(noteId) ? match[1] : null;
 }
 
 export async function getUserUsage(
@@ -210,7 +214,7 @@ export async function reassembleNoteContent(
   if (!isChunkedPlaceholder(storedContent)) {
     return storedContent;
   }
-  const r2Key = extractR2Key(storedContent);
+  const r2Key = extractR2Key(storedContent, noteId);
   if (r2Key && storage) {
     const obj = await storage.get(r2Key);
     if (obj) {
@@ -812,7 +816,7 @@ export async function handleUpdateNote(
     binds.push(nextTitle);
   }
   if (contentProvided) {
-    const existingR2Key = extractR2Key(existing.content);
+    const existingR2Key = extractR2Key(existing.content, noteId);
     let existingBytes = new TextEncoder().encode(existing.content).byteLength;
     let existingR2Bytes = 0;
 

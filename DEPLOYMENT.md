@@ -27,6 +27,8 @@ Bindings, the hourly cron and non-secret variables live in `worker/wrangler.json
 
 Local development uses a local copy of D1 and R2, not production data.
 
+Run the API tests (login, notes and share links) with `npm test`. They start their own temporary server and database.
+
 ---
 
 ## 2. Deploy the API

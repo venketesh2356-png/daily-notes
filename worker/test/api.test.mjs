@@ -1,0 +1,368 @@
+import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
+import { after, before, describe, test } from 'node:test';
+import { startServer } from './server.mjs';
+
+const PASSWORD = 'correct-horse-1';
+let server;
+let counter = 0;
+
+before(async () => {
+  server = await startServer();
+});
+after(async () => {
+  await server?.stop();
+});
+
+// Each call comes from its own address unless `ip` is given, so rate limits
+// only apply in the tests that are about them.
+async function api(method, path, { token, body, ip } = {}) {
+  counter += 1;
+  const res = await fetch(server.baseUrl + path, {
+    method,
+    headers: {
+      'CF-Connecting-IP': ip ?? `10.0.${counter >> 8}.${counter & 255}`,
+      ...(token && { Authorization: `Bearer ${token}` }),
+      ...(body && { 'Content-Type': 'application/json' }),
+    },
+    body: body && JSON.stringify(body),
+  });
+  return { status: res.status, body: res.status === 204 ? null : await res.json() };
+}
+
+async function newUser() {
+  const email = `user${++counter}@example.com`;
+  const res = await api('POST', '/auth/register', { body: { email, password: PASSWORD } });
+  assert.equal(res.status, 201, JSON.stringify(res.body));
+  return { email, ...res.body };
+}
+
+async function newNote(token, fields = {}) {
+  const res = await api('POST', '/notes', {
+    token,
+    body: { title: 'My note', content: 'private text', ...fields },
+  });
+  assert.equal(res.status, 201, JSON.stringify(res.body));
+  return res.body;
+}
+
+async function share(token, noteId, options = {}) {
+  const res = await api('POST', `/notes/${noteId}/share`, { token, body: options });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  return res.body;
+}
+
+function signToken(payload, secret) {
+  const enc = (v) => Buffer.from(JSON.stringify(v)).toString('base64url');
+  const input = `${enc({ alg: 'HS256', typ: 'JWT' })}.${enc(payload)}`;
+  return `${input}.${createHmac('sha256', secret).update(input).digest('base64url')}`;
+}
+
+describe('login', () => {
+  test('a new user can log in, ignoring email case', async () => {
+    const user = await newUser();
+    const login = await api('POST', '/auth/login', {
+      body: { email: user.email.toUpperCase(), password: PASSWORD },
+    });
+    assert.equal(login.status, 200);
+    const verify = await api('GET', '/auth/verify', { token: login.body.token });
+    assert.equal(verify.status, 200);
+    assert.equal(verify.body.user.email, user.email);
+  });
+
+  test('wrong password and unknown email get the same answer', async () => {
+    const user = await newUser();
+    const wrong = await api('POST', '/auth/login', {
+      body: { email: user.email, password: 'wrong-password' },
+    });
+    const unknown = await api('POST', '/auth/login', {
+      body: { email: 'nobody@example.com', password: PASSWORD },
+    });
+    assert.equal(wrong.status, 401);
+    assert.deepEqual(unknown, wrong);
+  });
+
+  test('sign-up rejects duplicates, bad emails and short passwords', async () => {
+    const user = await newUser();
+    const signUp = async (email, password) =>
+      (await api('POST', '/auth/register', { body: { email, password } })).status;
+    assert.equal(await signUp(user.email, PASSWORD), 409);
+    assert.equal(await signUp('not-an-email', PASSWORD), 400);
+    assert.equal(await signUp('short@example.com', '12345'), 400);
+  });
+
+  test('missing, forged and expired tokens are rejected', async () => {
+    const user = await newUser();
+    const now = Math.floor(Date.now() / 1000);
+    const claims = { userId: user.user.id, email: user.email, iat: now, exp: now + 3600 };
+    const status = async (token) => (await api('GET', '/notes', { token })).status;
+
+    // Proves the tokens below fail for the intended reason.
+    assert.equal(await status(signToken(claims, server.jwtSecret)), 200);
+
+    assert.equal(await status(undefined), 401);
+    assert.equal(await status(signToken(claims, 'some-other-secret')), 401);
+    assert.equal(await status(signToken({ ...claims, exp: now - 1 }, server.jwtSecret)), 401);
+  });
+
+  test('changing the password replaces the old one', async () => {
+    const user = await newUser();
+    const change = (currentPassword) =>
+      api('PATCH', '/auth/password', {
+        token: user.token,
+        body: { currentPassword, newPassword: 'brand-new-pass' },
+      });
+    const login = async (password) =>
+      (await api('POST', '/auth/login', { body: { email: user.email, password } })).status;
+
+    assert.equal((await change('wrong-password')).status, 401);
+    assert.equal((await change(PASSWORD)).status, 200);
+    assert.equal(await login(PASSWORD), 401);
+    assert.equal(await login('brand-new-pass'), 200);
+  });
+
+  test('a recovery key resets the password once', async () => {
+    const user = await newUser();
+    const reset = () =>
+      api('POST', '/auth/reset-with-recovery-key', {
+        body: { email: user.email, recoveryKey: user.recoveryKey, newPassword: 'recovered-pass' },
+      });
+    assert.equal((await reset()).status, 200);
+    const login = await api('POST', '/auth/login', {
+      body: { email: user.email, password: 'recovered-pass' },
+    });
+    assert.equal(login.status, 200);
+    assert.equal((await reset()).status, 401);
+  });
+
+  test('repeated login attempts are blocked', async () => {
+    const statuses = [];
+    for (let i = 0; i < 16; i++) {
+      const res = await api('POST', '/auth/login', {
+        ip: '192.0.2.1',
+        body: { email: 'nobody@example.com', password: 'guess' },
+      });
+      statuses.push(res.status);
+    }
+    assert.deepEqual(statuses, [...Array(15).fill(401), 429]);
+  });
+});
+
+describe('saving notes', () => {
+  test('a note and its checklist are saved and can be edited', async () => {
+    const { token } = await newUser();
+    const note = await newNote(token, {
+      title: 'Groceries 🛒',
+      content: '# Today\nదినచర్య',
+      checklistItems: [{ text: 'Milk', completed: true }, { text: 'Rice' }],
+    });
+    const read = async () => (await api('GET', `/notes/${note.id}`, { token })).body;
+
+    let saved = await read();
+    assert.equal(saved.title, 'Groceries 🛒');
+    assert.equal(saved.content, '# Today\nదినచర్య');
+    assert.deepEqual(
+      saved.checklistItems.map((c) => [c.text, Boolean(c.completed)]),
+      [['Milk', true], ['Rice', false]]
+    );
+
+    const edit = await api('PATCH', `/notes/${note.id}`, { token, body: { content: 'edited' } });
+    assert.equal(edit.status, 200);
+    saved = await read();
+    assert.equal(saved.content, 'edited');
+    assert.equal(saved.title, 'Groceries 🛒');
+    assert.equal(saved.checklistItems.length, 2);
+  });
+
+  test('a large note comes back complete, then can shrink again', async () => {
+    const { token } = await newUser();
+    const large = 'నోట్ line of text\n'.repeat(25_000);
+    const note = await newNote(token, { content: large });
+    const content = async () => (await api('GET', `/notes/${note.id}`, { token })).body.content;
+
+    assert.ok((await content()) === large, 'large note changed when saved');
+    const bigger = `${large}the end`;
+    await api('PATCH', `/notes/${note.id}`, { token, body: { content: bigger } });
+    assert.ok((await content()) === bigger, 'large note changed when edited');
+    await api('PATCH', `/notes/${note.id}`, { token, body: { content: 'small' } });
+    assert.equal(await content(), 'small');
+  });
+
+  test('a note over the 2 MB limit is refused and the saved text is kept', async () => {
+    const { token } = await newUser();
+    const note = await newNote(token);
+    const res = await api('PATCH', `/notes/${note.id}`, {
+      token,
+      body: { content: 'x'.repeat(2 * 1024 * 1024 + 1) },
+    });
+    assert.equal(res.status, 413);
+    const saved = await api('GET', `/notes/${note.id}`, { token });
+    assert.equal(saved.body.content, 'private text');
+  });
+
+  test('trash, restore and permanent delete', async () => {
+    const { token } = await newUser();
+    const note = await newNote(token);
+    const listed = async (query = '') =>
+      (await api('GET', `/notes${query}`, { token })).body.map((n) => n.id);
+
+    await api('POST', `/notes/${note.id}/trash`, { token });
+    assert.deepEqual(await listed(), []);
+    assert.deepEqual(await listed('?view=trash'), [note.id]);
+
+    await api('POST', `/notes/${note.id}/restore`, { token });
+    assert.deepEqual(await listed(), [note.id]);
+
+    assert.equal((await api('DELETE', `/notes/${note.id}`, { token })).status, 204);
+    assert.equal((await api('GET', `/notes/${note.id}`, { token })).status, 404);
+  });
+
+  test('an earlier version can be restored', async () => {
+    const { token } = await newUser();
+    const note = await newNote(token, { content: 'first draft' });
+    const version = await api('POST', `/notes/${note.id}/versions`, { token, body: {} });
+    assert.equal(version.status, 201);
+    await api('PATCH', `/notes/${note.id}`, { token, body: { content: 'second draft' } });
+
+    const restored = await api('POST', `/notes/${note.id}/versions/${version.body.id}/restore`, {
+      token,
+    });
+    assert.equal(restored.status, 200);
+    const saved = await api('GET', `/notes/${note.id}`, { token });
+    assert.equal(saved.body.content, 'first draft');
+  });
+
+  test("another user cannot see, change, delete or share someone's note", async () => {
+    const owner = await newUser();
+    const other = await newUser();
+    const note = await newNote(owner.token);
+    const { token } = other;
+
+    assert.deepEqual((await api('GET', '/notes', { token })).body, []);
+    for (const [method, path, body] of [
+      ['GET', `/notes/${note.id}`],
+      ['PATCH', `/notes/${note.id}`, { content: 'hacked' }],
+      ['DELETE', `/notes/${note.id}`],
+      ['POST', `/notes/${note.id}/trash`],
+      ['POST', `/notes/${note.id}/duplicate`],
+      ['GET', `/notes/${note.id}/versions`],
+      ['GET', `/notes/${note.id}/share`],
+      ['POST', `/notes/${note.id}/share`, {}],
+    ]) {
+      assert.equal((await api(method, path, { token, body })).status, 404, `${method} ${path}`);
+    }
+    const saved = await api('GET', `/notes/${note.id}`, { token: owner.token });
+    assert.equal(saved.body.content, 'private text');
+  });
+
+  test("a note cannot point at another user's stored file", async () => {
+    const owner = await newUser();
+    const other = await newUser();
+    const secret = 'owner only '.repeat(10_000);
+    const note = await newNote(owner.token, { content: secret });
+    const pointer = `<!--DAILY_NOTES_CHUNKED:1:R2:notes/${owner.user.id}/${note.id}.txt-->`;
+    const fake = await newNote(other.token, { content: pointer });
+    const link = await share(other.token, fake.id);
+
+    const replies = [
+      fake,
+      (await api('GET', `/notes/${fake.id}`, { token: other.token })).body,
+      (await api('GET', '/auth/export', { token: other.token })).body,
+      (await api('GET', `/public/share/${link.token}`)).body,
+    ];
+    for (const reply of replies) {
+      assert.ok(!JSON.stringify(reply).includes('owner only'), "another user's note was returned");
+    }
+
+    // Large notes must still be complete everywhere their owner reads them.
+    const exported = await api('GET', '/auth/export', { token: owner.token });
+    assert.ok(exported.body.notes[0].content === secret, 'large note missing from export');
+    const ownLink = await share(owner.token, note.id);
+    const shared = await api('GET', `/public/share/${ownLink.token}`);
+    assert.ok(shared.body.note.content === secret, 'large note missing from share link');
+  });
+});
+
+describe('share links', () => {
+  test('anyone with the link can read the note, without owner details', async () => {
+    const owner = await newUser();
+    const note = await newNote(owner.token);
+    const link = await share(owner.token, note.id);
+    const res = await api('GET', `/public/share/${link.token}`);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.note.content, 'private text');
+    assert.ok(!('userId' in res.body.note));
+    assert.ok(!JSON.stringify(res.body).includes(owner.email));
+  });
+
+  test('a password-protected link hides the note until unlocked', async () => {
+    const { token } = await newUser();
+    const note = await newNote(token);
+    const link = await share(token, note.id, { password: 'open-sesame' });
+    const unlock = (password) =>
+      api('POST', `/public/share/${link.token}/unlock`, { body: { password } });
+
+    const locked = await api('GET', `/public/share/${link.token}`);
+    assert.equal(locked.body.requiresPassword, true);
+    assert.ok(!JSON.stringify(locked.body).includes('private text'));
+
+    const wrong = await unlock('wrong');
+    assert.equal(wrong.status, 401);
+    assert.ok(!JSON.stringify(wrong.body).includes('private text'));
+
+    const right = await unlock('open-sesame');
+    assert.equal(right.status, 200);
+    assert.equal(right.body.note.content, 'private text');
+  });
+
+  test('password guessing on a link is blocked', async () => {
+    const { token } = await newUser();
+    const note = await newNote(token);
+    const link = await share(token, note.id, { password: 'open-sesame' });
+    const statuses = [];
+    for (let i = 0; i < 11; i++) {
+      const res = await api('POST', `/public/share/${link.token}/unlock`, {
+        ip: '192.0.2.2',
+        body: { password: 'guess' },
+      });
+      statuses.push(res.status);
+    }
+    assert.deepEqual(statuses, [...Array(10).fill(401), 429]);
+  });
+
+  test('turned-off, replaced and trashed links stop working', async () => {
+    const { token } = await newUser();
+    const note = await newNote(token);
+    const open = async (link) => (await api('GET', `/public/share/${link.token}`)).status;
+
+    const first = await share(token, note.id);
+    const second = await share(token, note.id, { regenerate: true });
+    assert.equal(await open(first), 404);
+    assert.equal(await open(second), 200);
+
+    await api('POST', `/notes/${note.id}/trash`, { token });
+    assert.equal(await open(second), 404);
+    await api('POST', `/notes/${note.id}/restore`, { token });
+    assert.equal(await open(second), 200);
+
+    await api('DELETE', `/notes/${note.id}/share`, { token });
+    assert.equal(await open(second), 404);
+  });
+
+  test('an expired link stops working, with or without a password', async () => {
+    const { token } = await newUser();
+    const note = await newNote(token);
+    const link = await share(token, note.id, { expiresInDays: 1, password: 'open-sesame' });
+    const open = () => api('GET', `/public/share/${link.token}`);
+    assert.equal((await open()).status, 200);
+
+    await server.sql(
+      `UPDATE "NoteShare" SET "expiresAt" = '2020-01-01T00:00:00.000Z' WHERE "noteId" = ${Number(note.id)}`
+    );
+    assert.equal((await open()).status, 410);
+    const unlock = await api('POST', `/public/share/${link.token}/unlock`, {
+      body: { password: 'open-sesame' },
+    });
+    assert.equal(unlock.status, 410);
+  });
+});

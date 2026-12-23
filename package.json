@@ -4,6 +4,7 @@
   "description": "",
   "private": true,
   "scripts": {
+    "test": "node --test worker/test/api.test.mjs",
     "db:local": "cd worker && npx wrangler d1 execute daily-notes-db --local --file=schema.sql",
     "dev": "concurrently \"cd worker && npx wrangler dev --port 8787\" \"cd frontend && npm run dev\""
   },
