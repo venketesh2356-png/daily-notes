@@ -14,6 +14,10 @@ export interface WorkerEnv extends Cloudflare.Env {
   GOOGLE_CERTS_URL?: string;
   /** Password sign-up cannot prove who owns an email, so it is off unless "true". */
   PASSWORD_SIGNUP_ENABLED?: string;
+  /** Signs reminder notifications. Without it they are off. */
+  VAPID_KEYS?: string;
+  /** Only set by tests. */
+  PUSH_TEST_ORIGIN?: string;
   R2_ACCOUNT_ID?: string;
   R2_ACCESS_KEY_ID?: string;
   R2_SECRET_ACCESS_KEY?: string;

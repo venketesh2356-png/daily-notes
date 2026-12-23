@@ -7,6 +7,8 @@ import type { Folder, User } from '../../types';
 import { formatByteSize } from '../../utils/htmlImport';
 import { useUIStore } from '../../store/uiStore';
 import GoogleSignInButton from '../ui/GoogleSignInButton';
+import ReminderAlertsSwitch from '../ui/ReminderAlertsSwitch';
+import { resumePush } from '../../utils/pushDevice';
 import GoogleDriveSyncSection from './GoogleDriveSyncSection';
 import {
   importMarkdownFiles,
@@ -132,6 +134,7 @@ export default function SettingsModal({
     try {
       await authApi.changePassword(currentPassword, newPassword);
       toast.success('Password updated. Other devices are signed out.');
+      void resumePush(user.id); // the new password ended this device's notifications too
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
@@ -366,6 +369,11 @@ export default function SettingsModal({
               </button>
             </section>
           )}
+          <section className="p-3.5 rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#0f1117]">
+            <div className="text-xs font-semibold text-zinc-700 dark:text-zinc-200">Reminders</div>
+            <ReminderAlertsSwitch userId={user.id} />
+          </section>
+
           {/* Storage & Fair Usage */}
           <section className="p-3.5 rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#0f1117] space-y-2">
             <div className="flex items-center justify-between gap-2 text-xs">

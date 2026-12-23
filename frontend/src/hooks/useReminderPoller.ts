@@ -21,15 +21,6 @@ export function useReminderPoller(
           if (shownIdsRef.current.has(rem.id)) continue;
           shownIdsRef.current.add(rem.id);
 
-          if (
-            typeof Notification !== 'undefined' &&
-            Notification.permission === 'granted'
-          ) {
-            new Notification(rem.note?.title || 'Note Reminder', {
-              body: rem.message || 'Scheduled reminder is due',
-            });
-          }
-
           toast(
             (t) =>
               createElement(

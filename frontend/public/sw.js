@@ -175,3 +175,39 @@ self.addEventListener('fetch', (event) => {
       )
   );
 });
+
+// Reminders sent by the API, which arrive even when the app is closed.
+self.addEventListener('push', (event) => {
+  let message = {};
+  try {
+    message = event.data ? event.data.json() : {};
+  } catch {
+    // Browsers require a notification for every push, so show a plain one.
+  }
+  event.waitUntil(
+    self.registration.showNotification(message.title || 'Daily Notes', {
+      body: message.body || 'You have a reminder',
+      tag: message.tag,
+      icon: '/icon-192.png',
+      data: { noteId: message.noteId },
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const noteId = Number(event.notification.data && event.notification.data.noteId) || null;
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      const app = windows.find((w) => !new URL(w.url).pathname.startsWith('/s/'));
+      if (app) {
+        // The open app switches notes itself, so nothing being typed is lost.
+        if (noteId) app.postMessage({ type: 'OPEN_NOTE', noteId });
+        await app.focus();
+        return;
+      }
+      await self.clients.openWindow(noteId ? `/?view=all&note=${noteId}` : '/');
+    })()
+  );
+});

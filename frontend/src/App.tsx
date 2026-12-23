@@ -96,6 +96,7 @@ import {
   offlineCacheSet,
   withOfflineCache,
 } from './utils/offlineStore';
+import { resumePush, turnOffPush } from './utils/pushDevice';
 import type { NoteTemplate } from './utils/templates';
 
 const Login = lazy(() => import('./pages/Login'));
@@ -486,10 +487,27 @@ export default function App() {
     }
   }, [user]);
 
-  useReminderPoller(isAuthenticated, (noteId) => {
-    setView('all');
-    setSelectedNoteId(noteId);
-  });
+  const openReminderNote = useCallback(
+    (noteId: number) => {
+      setView('all');
+      setSelectedNoteId(noteId);
+    },
+    [setView, setSelectedNoteId]
+  );
+  useReminderPoller(isAuthenticated, openReminderNote);
+
+  const userId = user?.id;
+  useEffect(() => {
+    if (!isAuthenticated || userId === undefined) return;
+    void resumePush(userId);
+    if (!('serviceWorker' in navigator)) return;
+    // Sent by sw.js when a reminder notification is tapped.
+    const onMessage = (e: MessageEvent) => {
+      if (e.data?.type === 'OPEN_NOTE') openReminderNote(Number(e.data.noteId));
+    };
+    navigator.serviceWorker.addEventListener('message', onMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onMessage);
+  }, [isAuthenticated, userId, openReminderNote]);
 
   const notesQueryParams = useMemo<GetNotesParams>(() => {
     const params: GetNotesParams = {
@@ -1424,6 +1442,11 @@ export default function App() {
     ) {
       return;
     }
+    // Before the login is removed, because the API needs it. Do not wait long.
+    await Promise.race([
+      turnOffPush().catch(() => undefined),
+      new Promise((resolve) => setTimeout(resolve, 3000)),
+    ]);
     signOut();
   };
 

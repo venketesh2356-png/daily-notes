@@ -58,7 +58,9 @@ import {
 import PomodoroWidget from '../workspace/PomodoroWidget';
 import LockNoteModal from '../workspace/LockNoteModal';
 import ShareNoteModal from '../workspace/ShareNoteModal';
+import ReminderAlertsSwitch from '../ui/ReminderAlertsSwitch';
 import ToggleSwitch from '../ui/ToggleSwitch';
+import ToolbarPopover from '../ui/ToolbarPopover';
 import { ToolGuideButton } from '../ui/ToolGuide';
 import {
   VoiceDictationControl,
@@ -1091,7 +1093,7 @@ export default function NoteEditorPane({
             </button>
 
             {showTypographyPopover && (
-              <div className="absolute right-0 top-full mt-2 w-64 z-40 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#161922] shadow-xl p-3.5 space-y-3">
+              <ToolbarPopover className="w-64 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#161922] shadow-xl p-3.5 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                     Editor Appearance
@@ -1229,7 +1231,7 @@ export default function NoteEditorPane({
                     Open Theme &amp; Typography Studio
                   </button>
                 )}
-              </div>
+              </ToolbarPopover>
             )}
           </div>
 
@@ -1349,7 +1351,7 @@ export default function NoteEditorPane({
                 </button>
 
                 {showReminderPopover && (
-                  <div className="absolute right-0 top-full mt-2 w-72 z-40 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#161922] shadow-xl p-3 space-y-3">
+                  <ToolbarPopover className="w-72 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#161922] shadow-xl p-3 space-y-3">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                         Note Reminders
@@ -1414,7 +1416,13 @@ export default function NoteEditorPane({
                         Set Reminder
                       </button>
                     </form>
-                  </div>
+
+                    {userId !== undefined && (
+                      <div className="border-t border-zinc-200 dark:border-zinc-800 pt-2">
+                        <ReminderAlertsSwitch userId={userId} />
+                      </div>
+                    )}
+                  </ToolbarPopover>
                 )}
               </div>
 

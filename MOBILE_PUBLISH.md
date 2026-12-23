@@ -70,7 +70,7 @@ Verify `CORS_ORIGINS` in `worker/wrangler.jsonc` includes:
 
 ## 5. Optional: Native Push Notifications for Reminders (FCM HTTP v1)
 
-Browser reminder polling works while the app is open. For background mobile push notifications:
+The website and installed web app already get reminders while closed (`worker/src/push.ts`). The Capacitor app does not; for that:
 1. Install `@capacitor/push-notifications` (`npx cap sync`).
 2. Create a Firebase project and download `google-services.json` (Android) and `GoogleService-Info.plist` (iOS, with APNs key uploaded to Firebase).
 3. Send pushes from the Cloudflare Worker by calling the **FCM HTTP v1** REST API with `fetch`.

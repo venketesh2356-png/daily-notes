@@ -675,3 +675,114 @@ describe('share links', () => {
     assert.equal(unlock.status, 410);
   });
 });
+
+describe('reminder notifications', () => {
+  const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const turnOn = (token, device, extra = {}) =>
+    api('POST', '/push/device', { token, body: { ...device.subscription, ...extra } });
+  async function remind(token, noteId, remindAt, message = 'Take the call') {
+    const res = await api('POST', '/reminders', { token, body: { noteId, remindAt, message } });
+    assert.equal(res.status, 201);
+    return res.body;
+  }
+
+  test('a due reminder reaches every device once, and nobody else', async () => {
+    const me = await newUser();
+    const other = await newUser();
+    const [phone, laptop, theirs] = [server.newDevice(), server.newDevice(), server.newDevice()];
+    assert.equal((await turnOn(me.token, phone, { sayHello: true })).status, 200);
+    assert.equal((await turnOn(me.token, laptop)).status, 200);
+    assert.equal((await turnOn(other.token, theirs)).status, 200);
+    assert.deepEqual(phone.messages().map((m) => m.title), ['Reminders are on']);
+
+    const note = await newNote(me.token, { title: 'நாளை 📞 call' });
+    const due = await remind(me.token, note.id, ago(1));
+    await remind(me.token, note.id, ago(-30), 'Later');
+    await remind(me.token, note.id, ago(180), 'Long past');
+    await server.everyMinute();
+    await server.everyMinute();
+
+    const expected = {
+      title: 'நாளை 📞 call', body: 'Take the call', tag: `reminder-${due.id}`, noteId: note.id,
+    };
+    assert.deepEqual(phone.messages().slice(1), [expected]);
+    assert.deepEqual(laptop.messages(), [expected]);
+    assert.deepEqual(theirs.messages(), []);
+  });
+
+  test('moving a reminder sends it again; dismissed and trashed ones stay quiet', async () => {
+    const { token } = await newUser();
+    const device = server.newDevice();
+    await turnOn(token, device);
+    const [a, b, c] = [await newNote(token), await newNote(token), await newNote(token)];
+    const moved = await remind(token, a.id, ago(5), 'Moved');
+    const dismissed = await remind(token, b.id, ago(1), 'Dismissed');
+    await remind(token, c.id, ago(1), 'Trashed');
+    await api('POST', `/reminders/${dismissed.id}/acknowledge`, { token });
+    assert.equal((await api('POST', `/notes/${c.id}/trash`, { token })).status, 200);
+    await server.everyMinute();
+    await api('PATCH', `/reminders/${moved.id}`, { token, body: { remindAt: ago(1) } });
+    await server.everyMinute();
+    assert.deepEqual(device.messages().map((m) => m.body), ['Moved', 'Moved']);
+  });
+
+  test('a busy push service is tried again, and a removed device is forgotten', async () => {
+    const { token } = await newUser();
+    const device = server.newDevice();
+    await turnOn(token, device);
+    const note = await newNote(token);
+    await remind(token, note.id, ago(1), 'First');
+    device.answerWith(503);
+    await server.everyMinute();
+    device.answerWith(410);
+    await server.everyMinute();
+    assert.equal(device.messages().length, 2);
+    device.answerWith(201);
+    await remind(token, note.id, ago(1), 'Second');
+    await server.everyMinute();
+    assert.equal(device.messages().length, 2);
+  });
+
+  test('turning off, a new password or a new person on the device stops notifications', async () => {
+    const [off, changed, shared, next] = [await newUser(), await newUser(), await newUser(), await newUser()];
+    const [d1, d2, d3] = [server.newDevice(), server.newDevice(), server.newDevice()];
+    await turnOn(off.token, d1);
+    await turnOn(changed.token, d2);
+    await turnOn(shared.token, d3);
+    const endpoint = d1.subscription.endpoint;
+    await api('DELETE', '/push/device', { token: next.token, body: { endpoint } }); // not theirs
+    for (const [user, text] of [[off, 'one'], [changed, 'one'], [shared, 'one']]) {
+      await remind(user.token, (await newNote(user.token)).id, ago(1), text);
+    }
+    await server.everyMinute();
+    for (const d of [d1, d2, d3]) assert.equal(d.messages().length, 1);
+
+    const notes = await Promise.all([off, changed, shared].map((u) => newNote(u.token)));
+    await Promise.all([off, changed, shared].map((u, i) => remind(u.token, notes[i].id, ago(1), 'two')));
+    assert.equal((await api('DELETE', '/push/device', { token: off.token, body: { endpoint } })).status, 204);
+    const pw = await api('PATCH', '/auth/password', {
+      token: changed.token, body: { currentPassword: PASSWORD, newPassword: 'another-horse-2' },
+    });
+    assert.equal(pw.status, 200, JSON.stringify(pw.body));
+    await turnOn(next.token, d3);
+    await server.everyMinute();
+    for (const d of [d1, d2, d3]) assert.equal(d.messages().length, 1);
+  });
+
+  test('only real push services are accepted', async () => {
+    const { token } = await newUser();
+    const { keys } = server.newDevice().subscription;
+    const status = async (endpoint, k = keys) =>
+      (await api('POST', '/push/device', { token, body: { endpoint, keys: k } })).status;
+    assert.equal(await status('https://fcm.googleapis.com/fcm/send/abc'), 200);
+    assert.equal(await status('https://web.push.apple.com/abc'), 200);
+    for (const bad of [
+      'https://example.com/x', 'https://fcm.googleapis.com.example.com/x',
+      'https://evilpush.apple.com/x', 'http://fcm.googleapis.com/x', 'http://127.0.0.1:1/x', 'nonsense',
+    ]) {
+      assert.equal(await status(bad), 400, bad);
+    }
+    assert.equal(await status('https://fcm.googleapis.com/x', { p256dh: 'AAAA', auth: keys.auth }), 400);
+    assert.equal((await api('POST', '/push/device', { body: { endpoint: 'x', keys } })).status, 401);
+  });
+});

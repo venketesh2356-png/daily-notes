@@ -13,7 +13,7 @@ function hexToBytes(hex: string): Uint8Array {
   return bytes;
 }
 
-function base64UrlEncode(data: Uint8Array | string): string {
+export function base64UrlEncode(data: Uint8Array | string): string {
   const bytes = typeof data === "string" ? encoder.encode(data) : data;
   let binary = "";
   for (let i = 0; i < bytes.length; i++) {
@@ -22,7 +22,7 @@ function base64UrlEncode(data: Uint8Array | string): string {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
-function base64UrlDecodeToBytes(str: string): Uint8Array {
+export function base64UrlDecodeToBytes(str: string): Uint8Array {
   const padded = str.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((str.length + 3) % 4);
   const binary = atob(padded);
   const bytes = new Uint8Array(binary.length);

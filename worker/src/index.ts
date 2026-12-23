@@ -42,6 +42,16 @@ import {
   MAX_USER_STORAGE_BYTES,
   reassembleNoteContent,
 } from "./notes";
+import {
+  MAX_DEVICES_PER_USER,
+  parseDevice,
+  pushPublicKey,
+  sendDueReminders,
+  sendPush,
+} from "./push";
+
+// Must match wrangler.jsonc, where the other schedule runs every minute.
+const HOURLY_CRON = "0 * * * *";
 
 // D1 rows hold at most 2 MB.
 const MAX_MODULE_BYTES = 1_500_000;
@@ -1765,6 +1775,65 @@ export default {
         return json({ ...created, fired: Boolean(created?.fired) }, 201, cors);
       }
 
+      // Devices that get reminders while the app is closed
+      if (path === "/api/push/config" && method === "GET") {
+        return json({ publicKey: pushPublicKey(env) }, 200, cors);
+      }
+
+      if (path === "/api/push/device" && method === "POST") {
+        const rl = await checkRateLimit(env.DB, `push:${userId}`, 60, 60 * 60 * 1000);
+        if (!rl.allowed) {
+          return json({ error: "Too many tries. Please wait a while." }, 429, {
+            ...cors,
+            "Retry-After": String(rl.retryAfterSec),
+          });
+        }
+        const body = await parseJsonBody<{ sayHello?: boolean }>(request);
+        const device = parseDevice(body, env);
+        if (!pushPublicKey(env) || !device) {
+          return json({ error: "Notifications are not available on this device" }, 400, cors);
+        }
+        await env.DB.batch([
+          env.DB.prepare(
+            `INSERT INTO "PushDevice" ("endpoint", "userId", "p256dh", "auth", "tokenVersion", "seenAt")
+             SELECT ?1, "id", ?3, ?4, "tokenVersion", ?5 FROM "User" WHERE "id" = ?2
+             ON CONFLICT("endpoint") DO UPDATE SET
+               "userId" = excluded."userId",
+               "p256dh" = excluded."p256dh",
+               "auth" = excluded."auth",
+               "tokenVersion" = excluded."tokenVersion",
+               "seenAt" = excluded."seenAt"`
+          ).bind(device.endpoint, userId, device.p256dh, device.auth, new Date().toISOString()),
+          env.DB.prepare(
+            `DELETE FROM "PushDevice" WHERE "userId" = ?1 AND "endpoint" NOT IN (
+               SELECT "endpoint" FROM "PushDevice" WHERE "userId" = ?1
+               ORDER BY "seenAt" DESC LIMIT ?2)`
+          ).bind(userId, MAX_DEVICES_PER_USER),
+        ]);
+        if (body.sayHello) {
+          const result = await sendPush(env, device, {
+            title: "Reminders are on",
+            body: "This device will tell you when a reminder is due.",
+            tag: "reminders-on",
+          });
+          if (result !== "sent") {
+            await env.DB.prepare(`DELETE FROM "PushDevice" WHERE "endpoint" = ?`)
+              .bind(device.endpoint)
+              .run();
+            return json({ error: "Could not reach this device. Please try again." }, 502, cors);
+          }
+        }
+        return json({ on: true }, 200, cors);
+      }
+
+      if (path === "/api/push/device" && method === "DELETE") {
+        const { endpoint } = await parseJsonBody<{ endpoint?: string }>(request);
+        await env.DB.prepare(`DELETE FROM "PushDevice" WHERE "endpoint" = ? AND "userId" = ?`)
+          .bind(String(endpoint ?? ""), userId)
+          .run();
+        return json(null, 204, cors);
+      }
+
       const remAckMatch = /^\/api\/reminders\/(\d+)\/acknowledge$/.exec(path);
       if (remAckMatch && method === "POST") {
         const remId = parseInt(remAckMatch[1], 10);
@@ -1803,7 +1872,7 @@ export default {
           const sets: string[] = [];
           const binds: unknown[] = [];
           if (body.remindAt !== undefined) {
-            sets.push(`"remindAt" = ?`);
+            sets.push(`"remindAt" = ?`, `"notifiedAt" = NULL`);
             binds.push(new Date(body.remindAt).toISOString());
           }
           if (typeof body.message === "string") {
@@ -2363,10 +2432,15 @@ export default {
   },
 
   async scheduled(
-    _controller: ScheduledController,
+    controller: ScheduledController,
     env: WorkerEnv,
     ctx: ExecutionContext
   ): Promise<void> {
+    if (controller.cron !== HOURLY_CRON) {
+      await sendDueReminders(env);
+      return;
+    }
+
     const now = Date.now();
     const oneWeekAgo = new Date(now - 7 * 24 * 60 * 60 * 1000).toISOString();
     const thirtyDaysAgo = new Date(now - 30 * 24 * 60 * 60 * 1000).toISOString();

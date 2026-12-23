@@ -6,7 +6,7 @@
 - **Database**: Cloudflare D1 (`daily-notes-db`)
 - **File storage**: Cloudflare R2 (`daily-notes-storage`)
 
-Bindings, the hourly cron and non-secret variables live in `worker/wrangler.jsonc`.
+Bindings, the crons (hourly clean-up, and reminders every minute) and non-secret variables live in `worker/wrangler.jsonc`.
 
 ---
 
@@ -50,6 +50,13 @@ For a database created before 2026-12-23, run this once before deploying:
 ```bash
 npx wrangler d1 execute daily-notes-db --remote --file=migrations/2026-12-23-token-version.sql
 npx wrangler d1 execute daily-notes-db --remote --file=migrations/2026-12-23-google-sign-in.sql
+npx wrangler d1 execute daily-notes-db --remote --file=migrations/2026-12-23-push-reminders.sql
+```
+
+Reminder notifications need a `VAPID_KEYS` secret. Set it once and keep it: changing it stops notifications on every device until people turn them on again. This makes a key and stores it without showing it:
+
+```bash
+node -e 'const k=require("crypto").createECDH("prime256v1");process.stdout.write(k.generateKeys("base64url")+"."+k.getPrivateKey("base64url"))' | npx wrangler secret put VAPID_KEYS
 ```
 
 New accounts are created with **Continue with Google**, which proves who owns the email. Existing password logins keep working. Each web address must be listed under **Authorized JavaScript origins** for `GOOGLE_CLIENT_ID` in Google Cloud Console, including `http://localhost:5173` for local development, and the OAuth consent screen must be published for people outside its test list to sign in.
