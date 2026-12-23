@@ -3,7 +3,10 @@ import toast from 'react-hot-toast';
 import { useUIStore } from '../../store/uiStore';
 import { useCloudModule } from '../../hooks/useCloudModule';
 import { ToolGuideButton } from '../ui/ToolGuide';
+import { prepareLaterChange } from '../../utils/cloudModules';
 import { wrapHtmlDocument } from '../../utils/htmlImport';
+import { putBackUnder } from '../../utils/undo';
+import { showUndoToast } from '../../utils/undoToast';
 import {
   DownloadIcon,
   EraserIcon,
@@ -42,6 +45,12 @@ interface CanvasBoard {
   name: string;
   bg: BgPattern;
   elements: CanvasElement[];
+}
+
+interface ClearedDrawing {
+  boardId: string;
+  elements: CanvasElement[];
+  toastId?: string;
 }
 
 interface CanvasStudioViewProps {
@@ -173,12 +182,16 @@ export default function CanvasStudioView({ onSaveToNote }: CanvasStudioViewProps
   const [size, setSize] = useState<number>(3);
   const [draftElement, setDraftElement] = useState<CanvasElement | null>(null);
   const [redoStack, setRedoStack] = useState<CanvasElement[]>([]);
+  const [clearedStack, setClearedStack] = useState<ClearedDrawing[]>([]);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   const activeBoard =
     boards.find((b) => b.id === activeBoardId) ?? boards[0] ?? DEFAULT_BOARDS[0];
+
+  const lastCleared = clearedStack.findLast((c) => c.boardId === activeBoard.id);
+  const canUndo = activeBoard.elements.length > 0 || lastCleared !== undefined;
 
   const renderCanvas = useCallback(() => {
     const canvas = canvasRef.current;
@@ -278,8 +291,26 @@ export default function CanvasStudioView({ onSaveToNote }: CanvasStudioViewProps
     );
   };
 
+  const restoreCleared = (
+    cleared: ClearedDrawing,
+    change: (updater: (now: CanvasBoard[]) => CanvasBoard[]) => void
+  ) => {
+    change((now) =>
+      now.map((b) =>
+        b.id === cleared.boardId
+          ? { ...b, elements: putBackUnder(b.elements, cleared.elements) }
+          : b
+      )
+    );
+    setClearedStack((s) => s.filter((c) => c !== cleared));
+    toast.dismiss(cleared.toastId);
+  };
+
   const handleUndo = () => {
-    if (activeBoard.elements.length === 0) return;
+    if (activeBoard.elements.length === 0) {
+      if (lastCleared) restoreCleared(lastCleared, setBoards);
+      return;
+    }
     const removed = activeBoard.elements[activeBoard.elements.length - 1];
     setRedoStack((r) => [...r, removed]);
     setBoards((prev) =>
@@ -301,10 +332,17 @@ export default function CanvasStudioView({ onSaveToNote }: CanvasStudioViewProps
   };
 
   const handleClear = () => {
+    if (activeBoard.elements.length === 0) return;
+    const cleared: ClearedDrawing = { boardId: activeBoard.id, elements: activeBoard.elements };
+    const change = prepareLaterChange<CanvasBoard[]>('canvas_boards');
     setBoards((prev) =>
       prev.map((b) => (b.id === activeBoard.id ? { ...b, elements: [] } : b))
     );
     setRedoStack([]);
+    setClearedStack((s) => [...s, cleared]);
+    cleared.toastId = showUndoToast(`Cleared "${activeBoard.name}"`, () =>
+      restoreCleared(cleared, change)
+    );
   };
 
   const buildCompositePngDataUrl = (): string | null => {
@@ -534,7 +572,7 @@ export default function CanvasStudioView({ onSaveToNote }: CanvasStudioViewProps
           <button
             type="button"
             onClick={handleUndo}
-            disabled={activeBoard.elements.length === 0}
+            disabled={!canUndo}
             className="p-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 disabled:opacity-35"
             title="Undo"
           >
@@ -552,7 +590,8 @@ export default function CanvasStudioView({ onSaveToNote }: CanvasStudioViewProps
           <button
             type="button"
             onClick={handleClear}
-            className="p-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+            disabled={activeBoard.elements.length === 0}
+            className="p-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-rose-500 disabled:opacity-35 hover:bg-rose-50 dark:hover:bg-rose-950/30"
             title="Clear canvas"
           >
             <TrashIcon size={13} />

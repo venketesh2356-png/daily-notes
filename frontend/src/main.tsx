@@ -53,6 +53,8 @@ createRoot(root).render(
     </ChunkErrorBoundary>
     <Toaster
       position="bottom-right"
+      // Stay above the bottom menu on phones.
+      containerClassName="max-md:!bottom-20"
       toastOptions={{
         duration: 3000,
         style: {

@@ -185,6 +185,19 @@ export function changeModule<T>(key: string, shown: T, next: T) {
   publish();
 }
 
+/**
+ * For Undo: a change that can still be made after leaving the tool's screen.
+ * It applies to the newest data, and does nothing once someone else signs in.
+ */
+export function prepareLaterChange<T>(key: string): (updater: (now: T) => T) => void {
+  const owner = userId;
+  return (updater) => {
+    if (owner === null || owner !== userId) return;
+    const now = peekModule<T>(key);
+    if (now !== null) changeModule(key, now, updater(now));
+  };
+}
+
 function schedule(key: string, delay: number) {
   window.clearTimeout(timers.get(key));
   timers.set(

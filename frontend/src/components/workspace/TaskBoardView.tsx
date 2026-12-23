@@ -2,6 +2,9 @@ import { useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { useUIStore } from '../../store/uiStore';
 import { useCloudModule } from '../../hooks/useCloudModule';
+import { prepareLaterChange } from '../../utils/cloudModules';
+import { putBack } from '../../utils/undo';
+import { showUndoToast } from '../../utils/undoToast';
 import { ToolGuideButton } from '../ui/ToolGuide';
 import {
   DEFAULT_HABITS,
@@ -161,6 +164,16 @@ export default function TaskBoardView({ onSaveToNote }: TaskBoardViewProps) {
     setNewTaskTitle('');
     setNewTaskTag('');
     setNewTaskDue('');
+  };
+
+  const deleteTask = (task: KanbanTask) => {
+    const index = tasks.findIndex((t) => t.id === task.id);
+    const change = prepareLaterChange<KanbanTask[]>('kanban');
+    setTasks((prev) => prev.filter((t) => t.id !== task.id));
+    const name = task.title.length > 40 ? `${task.title.slice(0, 40)}…` : task.title;
+    showUndoToast(`Deleted "${name}"`, () =>
+      change((now) => putBack(now, task, index))
+    );
   };
 
   const moveTask = (id: string, target: KanbanColumnId) => {
@@ -488,9 +501,7 @@ export default function TaskBoardView({ onSaveToNote }: TaskBoardViewProps) {
                             </div>
                             <button
                               type="button"
-                              onClick={() =>
-                                setTasks((prev) => prev.filter((x) => x.id !== task.id))
-                              }
+                              onClick={() => deleteTask(task)}
                               className="text-zinc-400 hover:text-rose-500 shrink-0"
                               title="Delete task"
                             >
