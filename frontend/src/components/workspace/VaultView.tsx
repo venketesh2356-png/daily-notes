@@ -224,6 +224,7 @@ export default function VaultView({ onSaveToNote }: VaultViewProps) {
           <button
             type="button"
             onClick={() => setMobileSidebarOpen(true)}
+            aria-label="Open menu"
             className="md:hidden p-1.5 rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
           >
             <PanelLeftIcon size={16} />
@@ -237,8 +238,8 @@ export default function VaultView({ onSaveToNote }: VaultViewProps) {
               <PanelLeftIcon size={16} />
             </button>
           )}
-          <BookmarkIcon size={16} className="text-emerald-500 shrink-0" />
-          <h1 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+          <BookmarkIcon size={16} className="hidden sm:block text-emerald-500 shrink-0" />
+          <h1 className="max-sm:sr-only text-sm font-semibold text-zinc-900 dark:text-zinc-100 truncate">
             Vault, Snippets &amp; Expenses
           </h1>
           <span className="text-[11px] text-zinc-400 hidden sm:inline">
@@ -260,7 +261,7 @@ export default function VaultView({ onSaveToNote }: VaultViewProps) {
           <button
             type="button"
             onClick={() => setSubTab('bookmarks')}
-            className={`px-2.5 py-1 rounded-lg font-medium ${
+            className={`px-2.5 py-1 rounded-lg font-medium whitespace-nowrap ${
               subTab === 'bookmarks'
                 ? 'bg-white dark:bg-[#161922] text-zinc-900 dark:text-zinc-100 shadow-xs'
                 : 'text-zinc-500 dark:text-zinc-400'
@@ -271,7 +272,7 @@ export default function VaultView({ onSaveToNote }: VaultViewProps) {
           <button
             type="button"
             onClick={() => setSubTab('snippets')}
-            className={`px-2.5 py-1 rounded-lg font-medium ${
+            className={`px-2.5 py-1 rounded-lg font-medium whitespace-nowrap ${
               subTab === 'snippets'
                 ? 'bg-white dark:bg-[#161922] text-zinc-900 dark:text-zinc-100 shadow-xs'
                 : 'text-zinc-500 dark:text-zinc-400'
@@ -282,7 +283,7 @@ export default function VaultView({ onSaveToNote }: VaultViewProps) {
           <button
             type="button"
             onClick={() => setSubTab('expenses')}
-            className={`px-2.5 py-1 rounded-lg font-medium ${
+            className={`px-2.5 py-1 rounded-lg font-medium whitespace-nowrap ${
               subTab === 'expenses'
                 ? 'bg-white dark:bg-[#161922] text-zinc-900 dark:text-zinc-100 shadow-xs'
                 : 'text-zinc-500 dark:text-zinc-400'

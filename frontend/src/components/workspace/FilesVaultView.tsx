@@ -28,6 +28,7 @@ import {
   UploadIcon,
   XIcon,
 } from '../ui/Icons';
+import MobileMenuButton from '../ui/MobileMenuButton';
 
 interface FilesVaultViewProps {
   onSaveToNote: (title: string, content: string) => Promise<void>;
@@ -285,6 +286,7 @@ export default function FilesVaultView({ onSaveToNote }: FilesVaultViewProps) {
       {/* Top Header */}
       <header className="px-4 sm:px-6 py-3.5 border-b border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-[#13151d] flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
+          <MobileMenuButton />
           <div className="w-9 h-9 rounded-xl bg-indigo-600/10 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
             <CloudIcon size={18} />
           </div>

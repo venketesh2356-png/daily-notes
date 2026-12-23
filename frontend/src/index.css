@@ -276,3 +276,15 @@ html.dark[data-surface="nord"] .dark\:bg-\[\#161922\] {
     @apply font-mono text-[0.82em] px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-rose-600 dark:text-rose-400 border border-zinc-200/60 dark:border-zinc-700/60;
   }
 }
+
+/* iPhones zoom the page when a focused field's text is under 16px. */
+@media (max-width: 767px) {
+  :is(input, select, textarea):not(
+      [class*="text-lg"],
+      [class*="text-xl"],
+      [class*="text-2xl"],
+      [class*="text-3xl"]
+    ) {
+    font-size: 16px;
+  }
+}

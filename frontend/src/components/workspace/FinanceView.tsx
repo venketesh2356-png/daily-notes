@@ -26,6 +26,7 @@ import {
   TrashIcon,
   WalletIcon,
 } from '../ui/Icons';
+import MobileMenuButton from '../ui/MobileMenuButton';
 
 interface FinanceViewProps {
   onSaveToNote: (title: string, content: string, icon?: string) => Promise<void>;
@@ -501,6 +502,7 @@ export default function FinanceView({ onSaveToNote }: FinanceViewProps) {
       {/* Header */}
       <header className="px-4 sm:px-6 py-3.5 border-b border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-[#13151d] flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
+          <MobileMenuButton />
           <div className="w-9 h-9 rounded-xl bg-emerald-600/10 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
             <WalletIcon size={18} />
           </div>

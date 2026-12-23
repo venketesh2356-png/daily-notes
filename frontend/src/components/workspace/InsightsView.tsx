@@ -258,6 +258,7 @@ export default function InsightsView({
           <button
             type="button"
             onClick={() => setMobileSidebarOpen(true)}
+            aria-label="Open menu"
             className="md:hidden p-1.5 rounded-md text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
           >
             <PanelLeftIcon size={15} />
@@ -271,7 +272,7 @@ export default function InsightsView({
               <PanelLeftIcon size={15} />
             </button>
           )}
-          <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+          <h2 className="max-sm:sr-only text-sm font-semibold text-zinc-900 dark:text-zinc-100">
             Workspace Insights & Streak
           </h2>
           {(loadingActive || loadingArchived) && (

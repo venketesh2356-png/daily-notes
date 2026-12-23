@@ -29,6 +29,7 @@ import {
   TrashIcon,
   XIcon,
 } from '../ui/Icons';
+import MobileMenuButton from '../ui/MobileMenuButton';
 
 type SearchScope = 'all' | 'notes' | 'html';
 type SearchSort = 'matches' | 'updated' | 'date';
@@ -288,6 +289,7 @@ export default function KeywordSearchView({
         {/* Header */}
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-start gap-3">
+            <MobileMenuButton />
             <div className="w-10 h-10 rounded-xl bg-indigo-600/10 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
               <SearchIcon size={20} />
             </div>

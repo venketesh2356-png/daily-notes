@@ -105,6 +105,7 @@ export default function CalendarView({
           <button
             type="button"
             onClick={() => setMobileSidebarOpen(true)}
+            aria-label="Open menu"
             className="md:hidden p-1.5 rounded-md text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
           >
             <PanelLeftIcon size={15} />

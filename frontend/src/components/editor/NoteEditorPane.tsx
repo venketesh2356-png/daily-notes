@@ -1594,14 +1594,25 @@ export default function NoteEditorPane({
             )}
           </div>
 
-          <div className="flex-1 min-w-0">
-            <input
-              type="text"
+          {/* The invisible copy of the title makes the box as tall as its text. */}
+          <div className="flex-1 min-w-0 grid text-2xl font-bold tracking-tight">
+            <div
+              aria-hidden="true"
+              className="invisible [grid-area:1/1] min-w-0 whitespace-pre-wrap break-words"
+            >
+              {activeTitle || ' '}
+            </div>
+            <textarea
+              rows={1}
               value={activeTitle}
               disabled={isReadOnly}
-              onChange={(e) => handleTitleChange(e.target.value)}
+              onChange={(e) => handleTitleChange(e.target.value.replace(/[\r\n]+/g, ' '))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.preventDefault();
+              }}
               placeholder="Untitled Note"
-              className="w-full bg-transparent text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50 placeholder:text-zinc-300 dark:placeholder:text-zinc-600 focus:outline-none"
+              aria-label="Note title"
+              className="[grid-area:1/1] w-full h-full resize-none overflow-hidden break-words bg-transparent text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50 placeholder:text-zinc-300 dark:placeholder:text-zinc-600 focus:outline-none"
             />
           </div>
 

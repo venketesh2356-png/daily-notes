@@ -298,6 +298,7 @@ export default function TaskBoardView({ onSaveToNote }: TaskBoardViewProps) {
           <button
             type="button"
             onClick={() => setMobileSidebarOpen(true)}
+            aria-label="Open menu"
             className="md:hidden p-1.5 rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
           >
             <PanelLeftIcon size={16} />
@@ -312,7 +313,7 @@ export default function TaskBoardView({ onSaveToNote }: TaskBoardViewProps) {
             </button>
           )}
           <KanbanIcon size={17} className="text-indigo-500 shrink-0" />
-          <h1 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+          <h1 className="max-sm:sr-only text-sm font-semibold text-zinc-900 dark:text-zinc-100 truncate">
             Task Board &amp; Daily Execution
           </h1>
           <span className="text-[11px] text-zinc-400 hidden sm:inline">
@@ -334,7 +335,7 @@ export default function TaskBoardView({ onSaveToNote }: TaskBoardViewProps) {
           <button
             type="button"
             onClick={() => setSubTab('kanban')}
-            className={`px-2.5 py-1 rounded-lg font-medium transition-colors ${
+            className={`px-2.5 py-1 rounded-lg font-medium whitespace-nowrap transition-colors ${
               subTab === 'kanban'
                 ? 'bg-white dark:bg-[#161922] text-zinc-900 dark:text-zinc-100 shadow-xs'
                 : 'text-zinc-500 dark:text-zinc-400'
@@ -345,7 +346,7 @@ export default function TaskBoardView({ onSaveToNote }: TaskBoardViewProps) {
           <button
             type="button"
             onClick={() => setSubTab('habits')}
-            className={`px-2.5 py-1 rounded-lg font-medium transition-colors ${
+            className={`px-2.5 py-1 rounded-lg font-medium whitespace-nowrap transition-colors ${
               subTab === 'habits'
                 ? 'bg-white dark:bg-[#161922] text-zinc-900 dark:text-zinc-100 shadow-xs'
                 : 'text-zinc-500 dark:text-zinc-400'
@@ -356,7 +357,7 @@ export default function TaskBoardView({ onSaveToNote }: TaskBoardViewProps) {
           <button
             type="button"
             onClick={() => setSubTab('timeblocks')}
-            className={`px-2.5 py-1 rounded-lg font-medium transition-colors ${
+            className={`px-2.5 py-1 rounded-lg font-medium whitespace-nowrap transition-colors ${
               subTab === 'timeblocks'
                 ? 'bg-white dark:bg-[#161922] text-zinc-900 dark:text-zinc-100 shadow-xs'
                 : 'text-zinc-500 dark:text-zinc-400'
@@ -459,7 +460,7 @@ export default function TaskBoardView({ onSaveToNote }: TaskBoardViewProps) {
                         setDragTaskId(null);
                       }
                     }}
-                    className="rounded-2xl border border-zinc-200/80 dark:border-zinc-800/80 bg-zinc-100/60 dark:bg-[#13151d] p-3 flex flex-col min-h-[340px]"
+                    className="rounded-2xl border border-zinc-200/80 dark:border-zinc-800/80 bg-zinc-100/60 dark:bg-[#13151d] p-3 flex flex-col md:min-h-[340px]"
                   >
                     <div className="flex items-center justify-between px-1 mb-3">
                       <div className="flex items-center gap-2">

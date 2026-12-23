@@ -229,7 +229,7 @@ export default function CommandHubView({
             </span>
             <div className="min-w-0">
               <h1 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 truncate">
-                Daily Work OS · Command Hub
+                Daily Work OS<span className="hidden sm:inline"> · Command Hub</span>
               </h1>
             </div>
           </div>
@@ -239,12 +239,12 @@ export default function CommandHubView({
           <button
             type="button"
             onClick={() => setCommandPaletteOpen(true)}
-            className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0f1117] text-xs text-zinc-500 dark:text-zinc-400 hover:border-indigo-400 transition-colors"
+            aria-label="Search workspace or launch tool"
+            className="flex items-center gap-2 px-2.5 sm:px-3 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0f1117] text-xs text-zinc-500 dark:text-zinc-400 hover:border-indigo-400 transition-colors"
           >
             <SearchIcon size={13} />
             <span className="hidden sm:inline">Search workspace or launch tool...</span>
-            <span className="sm:hidden">Search</span>
-            <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800">
+            <kbd className="hidden sm:inline text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800">
               ⌘K
             </kbd>
           </button>
@@ -254,7 +254,7 @@ export default function CommandHubView({
               type="button"
               onClick={onStartTour}
               title="Guided Feature Tour"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-indigo-200/80 dark:border-indigo-900/60 bg-indigo-50/60 dark:bg-indigo-950/35 text-xs font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-950/60 transition-colors"
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-indigo-200/80 dark:border-indigo-900/60 bg-indigo-50/60 dark:bg-indigo-950/35 text-xs font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-950/60 transition-colors"
             >
               <CompassIcon size={13} />
               <span className="hidden sm:inline">Tour</span>
@@ -272,7 +272,7 @@ export default function CommandHubView({
             type="button"
             onClick={onLogout}
             title="Sign Out"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0f1117] text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
+            className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0f1117] text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
           >
             <LogOutIcon size={13} />
             <span className="hidden sm:inline">Sign Out</span>

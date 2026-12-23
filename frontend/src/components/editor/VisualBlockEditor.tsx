@@ -749,7 +749,7 @@ export default function VisualBlockEditor({
 
   return (
     <div
-      className={`flex-1 overflow-y-auto px-4 sm:px-8 py-6 bg-white dark:bg-[#0f1117] ${fontClass}`}
+      className={`flex-1 overflow-y-auto px-2 sm:px-8 py-6 bg-white dark:bg-[#0f1117] ${fontClass}`}
       onClick={() => {
         if (insertMenuBlockId) setInsertMenuBlockId(null);
       }}
@@ -852,7 +852,7 @@ export default function VisualBlockEditor({
               )}
               {/* Left Block Gutter */}
               {!readOnly && (
-                <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 flex items-center gap-0.5 pt-1 shrink-0 transition-opacity">
+                <div className="opacity-60 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 flex items-center gap-0.5 pt-1 shrink-0 transition-opacity">
                   <button
                     type="button"
                     draggable
@@ -871,7 +871,7 @@ export default function VisualBlockEditor({
                     }}
                     title="Drag to reorder"
                     aria-label="Drag to reorder block"
-                    className="p-1 rounded text-zinc-400 hover:text-indigo-600 hover:bg-zinc-200/70 dark:hover:bg-zinc-800 cursor-grab active:cursor-grabbing"
+                    className="hidden sm:block p-1 rounded text-zinc-400 hover:text-indigo-600 hover:bg-zinc-200/70 dark:hover:bg-zinc-800 cursor-grab active:cursor-grabbing"
                   >
                     <GripVerticalIcon size={13} />
                   </button>
@@ -943,7 +943,7 @@ export default function VisualBlockEditor({
                     type="button"
                     onClick={() => deleteBlock(block.id)}
                     title="Delete block"
-                    className="p-1 rounded text-zinc-400 hover:text-rose-500"
+                    className="max-sm:invisible group-hover:visible group-focus-within:visible p-1 rounded text-zinc-400 hover:text-rose-500"
                   >
                     <TrashIcon size={12} />
                   </button>

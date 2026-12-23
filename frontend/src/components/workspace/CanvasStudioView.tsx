@@ -362,6 +362,7 @@ export default function CanvasStudioView({ onSaveToNote }: CanvasStudioViewProps
           <button
             type="button"
             onClick={() => setMobileSidebarOpen(true)}
+            aria-label="Open menu"
             className="md:hidden p-1.5 rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
           >
             <PanelLeftIcon size={16} />
@@ -375,14 +376,15 @@ export default function CanvasStudioView({ onSaveToNote }: CanvasStudioViewProps
               <PanelLeftIcon size={16} />
             </button>
           )}
-          <PenToolIcon size={16} className="text-violet-500 shrink-0" />
+          <PenToolIcon size={16} className="hidden sm:block text-violet-500 shrink-0" />
           <select
             value={activeBoard.id}
             onChange={(e) => {
               setActiveBoardId(e.target.value);
               setRedoStack([]);
             }}
-            className="text-xs font-semibold bg-transparent text-zinc-900 dark:text-zinc-100 focus:outline-none cursor-pointer"
+            aria-label="Board"
+            className="min-w-0 truncate text-xs font-semibold bg-transparent text-zinc-900 dark:text-zinc-100 focus:outline-none cursor-pointer"
           >
             {boards.map((b) => (
               <option key={b.id} value={b.id} className="dark:bg-[#161922]">
@@ -394,7 +396,7 @@ export default function CanvasStudioView({ onSaveToNote }: CanvasStudioViewProps
             type="button"
             onClick={handleNewBoard}
             title="New Board"
-            className="p-1 rounded-md text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            className="p-1 shrink-0 rounded-md text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
           >
             <PlusIcon size={14} />
           </button>
@@ -403,11 +405,12 @@ export default function CanvasStudioView({ onSaveToNote }: CanvasStudioViewProps
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 shrink-0">
           <ToolGuideButton guideId="canvas" />
           <button
             type="button"
             onClick={handleDownloadPng}
+            aria-label="Download PNG"
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800"
           >
             <DownloadIcon size={13} />
@@ -419,7 +422,9 @@ export default function CanvasStudioView({ onSaveToNote }: CanvasStudioViewProps
             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium"
           >
             <SaveIcon size={13} />
-            <span>Save to HTML</span>
+            <span>
+              Save<span className="hidden sm:inline"> to HTML</span>
+            </span>
           </button>
         </div>
       </header>

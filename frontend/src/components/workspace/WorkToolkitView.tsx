@@ -232,6 +232,7 @@ export default function WorkToolkitView({ onSaveToNote }: WorkToolkitViewProps) 
           <button
             type="button"
             onClick={() => setMobileSidebarOpen(true)}
+            aria-label="Open menu"
             className="md:hidden p-1.5 rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
           >
             <PanelLeftIcon size={16} />
@@ -370,12 +371,12 @@ export default function WorkToolkitView({ onSaveToNote }: WorkToolkitViewProps) 
                     )
                   )}
                 </div>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   <input
                     type="number"
                     value={unitVal}
                     onChange={(e) => setUnitVal(e.target.value)}
-                    className="px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0f1117] text-sm font-mono"
+                    className="col-span-2 sm:col-span-1 min-w-0 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0f1117] text-sm font-mono"
                   />
                   <select
                     value={unitFrom}

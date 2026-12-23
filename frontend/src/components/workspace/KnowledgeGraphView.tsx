@@ -19,6 +19,7 @@ import {
   TagIcon,
   XIcon,
 } from '../ui/Icons';
+import MobileMenuButton from '../ui/MobileMenuButton';
 
 interface KnowledgeGraphViewProps {
   notes: Note[];
@@ -561,6 +562,7 @@ export default function KnowledgeGraphView({
       {/* Header Toolbar */}
       <header className="px-4 sm:px-5 py-3 border-b border-zinc-200/80 dark:border-zinc-800/80 bg-white/90 dark:bg-[#11131b]/90 backdrop-blur flex flex-wrap items-center gap-2.5 shrink-0">
         <div className="flex items-center gap-2 mr-1">
+          <MobileMenuButton />
           <div className="h-8 w-8 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
             <NetworkIcon size={16} />
           </div>

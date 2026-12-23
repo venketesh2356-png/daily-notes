@@ -655,5 +655,5 @@ export default function MarkdownPreview({
     }
   }
 
-  return <div className={`md-prose ${className}`}>{blocks}</div>;
+  return <div className={`md-prose break-words ${className}`}>{blocks}</div>;
 }
