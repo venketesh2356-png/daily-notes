@@ -170,10 +170,10 @@ export const TOOL_GUIDES: ToolGuideEntry[] = [
   {
     id: 'html-files',
     category: 'Core Workspace',
-    title: 'HTML Files Library (10 MB)',
+    title: 'HTML Files Library',
     emoji: '🌐',
     tagline: 'Save and run complete standalone interactive HTML web pages, dashboards, and AI outputs.',
-    whenToUse: 'Perfect for saving HTML reports, interactive charts, stock dashboards, landing pages, or offline articles up to 10 MB.',
+    whenToUse: 'Perfect for saving HTML reports, interactive charts, stock dashboards, landing pages, or offline articles (up to 2 MB each on free accounts).',
     howToSteps: [
       'Click "Import HTML Files" in the sidebar (supports bulk drag-and-drop).',
       'Choose "Preserve Original HTML" to keep full styling/scripts intact, or convert to an editable Markdown note.',

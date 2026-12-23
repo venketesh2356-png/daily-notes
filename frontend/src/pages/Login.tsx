@@ -36,7 +36,7 @@ const FEATURES = [
     color: 'text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/50',
   },
   {
-    title: '10 MB HTML Library',
+    title: 'HTML Library',
     desc: 'Bulk-import dashboards & web reports into a dedicated sandboxed tab.',
     icon: GlobeIcon,
     color: 'text-sky-600 dark:text-sky-400 bg-sky-50 dark:bg-sky-950/50',
@@ -344,7 +344,7 @@ export default function Login({ onLogin }: LoginProps) {
           <div className="flex items-center gap-2 text-[11px] text-zinc-500 dark:text-zinc-400 pt-1">
             <ShieldIcon size={13} className="text-emerald-500 shrink-0" />
             <span>
-              PBKDF2-SHA256 Auth · Personal Recovery Key · Sandboxed HTML · 50 MB Free Cloud Quota
+              PBKDF2-SHA256 Auth · Personal Recovery Key · Sandboxed HTML · 15 MB Free Cloud Storage
             </span>
           </div>
         </section>

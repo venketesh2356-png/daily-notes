@@ -109,12 +109,12 @@ const TOUR_STEPS: TourStep[] = [
     view: 'html',
     targetSelector: '[data-tour="nav-files"]',
     badge: 'Cloud Storage',
-    title: '10 MB HTML Library & Cloud Files Vault',
+    title: 'HTML Library & Cloud Files Vault',
     description:
-      'Save complete interactive web pages, reports, and dashboards up to 10 MB inside the dedicated HTML Files tab, and store PDFs, images, and documents in your Cloud Files Vault.',
+      'Save complete interactive web pages, reports, and dashboards inside the dedicated HTML Files tab, and store PDFs, images, and documents in your Cloud Files Vault.',
     highlights: [
       'Interactive sandboxed HTML viewer',
-      'Up to 10 MB per document',
+      'Up to 2 MB per document on free accounts',
       'PDF & media Cloud Vault',
       'Fast Cloudflare R2 storage',
     ],

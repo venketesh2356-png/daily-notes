@@ -939,7 +939,8 @@ export default {
           .bind(userId)
           .first<{ id: number; password: string }>();
         if (!user || !(await verifyPassword(currentPassword, user.password))) {
-          return json({ error: "Current password is incorrect" }, 401, cors);
+          // 403, not 401: the app treats 401 as "signed out".
+          return json({ error: "Current password is incorrect" }, 403, cors);
         }
 
         const hashed = await hashPassword(newPassword);
@@ -984,7 +985,7 @@ export default {
           .bind(userId)
           .first<{ id: number; password: string }>();
         if (!user || !(await verifyPassword(password, user.password))) {
-          return json({ error: "Incorrect password" }, 401, cors);
+          return json({ error: "Incorrect password" }, 403, cors);
         }
 
         const recoveryKey = generateRecoveryKey();
@@ -1016,7 +1017,7 @@ export default {
           .bind(userId)
           .first<{ id: number; password: string }>();
         if (!user || !(await verifyPassword(password, user.password))) {
-          return json({ error: "Incorrect password" }, 401, cors);
+          return json({ error: "Incorrect password" }, 403, cors);
         }
 
         const r2Rows = env.STORAGE

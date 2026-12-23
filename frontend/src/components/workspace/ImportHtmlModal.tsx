@@ -1,12 +1,14 @@
 import { useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
+import { authApi } from '../../api/auth';
 import { notesApi } from '../../api/notes';
 import type { Folder, Tag } from '../../types';
 import {
+  DEFAULT_MAX_HTML_BYTES,
   extractHtmlTitle,
   formatByteSize,
   htmlToMarkdown,
-  MAX_HTML_BYTES,
   wrapHtmlDocument,
 } from '../../utils/htmlImport';
 import {
@@ -64,6 +66,13 @@ export default function ImportHtmlModal({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const { data: usage } = useQuery({
+    queryKey: ['auth', 'usage'],
+    queryFn: () => authApi.getUsage(),
+    enabled: open,
+  });
+  const maxHtmlBytes = usage?.maxFileSizeBytes ?? DEFAULT_MAX_HTML_BYTES;
+
   if (!open) return null;
 
   const addFiles = async (fileList: FileList | File[]) => {
@@ -80,7 +89,7 @@ export default function ImportHtmlModal({
     for (const file of files) {
       const rawHtml = await file.text();
       const sizeBytes = new Blob([rawHtml]).size;
-      const tooLarge = sizeBytes > MAX_HTML_BYTES;
+      const tooLarge = new Blob([wrapHtmlDocument(rawHtml)]).size > maxHtmlBytes;
       parsed.push({
         id: `${file.name}-${file.size}-${Date.now()}-${Math.random()}`,
         file,
@@ -89,7 +98,7 @@ export default function ImportHtmlModal({
         sizeBytes,
         status: tooLarge ? 'too_large' : 'ready',
         error: tooLarge
-          ? `Exceeds ${formatByteSize(MAX_HTML_BYTES)} per-file limit`
+          ? `Exceeds ${formatByteSize(maxHtmlBytes)} per-file limit`
           : undefined,
       });
     }
@@ -218,7 +227,7 @@ export default function ImportHtmlModal({
             </h2>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
               Save dashboards, reports, or web pages directly to your HTML Files tab (up to{' '}
-              {formatByteSize(MAX_HTML_BYTES)} per file)
+              {formatByteSize(maxHtmlBytes)} per file)
             </p>
           </div>
           <button
@@ -441,7 +450,7 @@ export default function ImportHtmlModal({
                           className="px-2 py-0.5 rounded-full bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 text-[10px]"
                         >
                           {item.status === 'too_large'
-                            ? `> ${formatByteSize(MAX_HTML_BYTES)}`
+                            ? `> ${formatByteSize(maxHtmlBytes)}`
                             : 'Error'}
                         </span>
                       )}

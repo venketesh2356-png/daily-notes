@@ -115,10 +115,23 @@ describe('login', () => {
     const login = async (password) =>
       (await api('POST', '/auth/login', { body: { email: user.email, password } })).status;
 
-    assert.equal((await change('wrong-password')).status, 401);
+    assert.equal((await change('wrong-password')).status, 403);
     assert.equal((await change(PASSWORD)).status, 200);
     assert.equal(await login(PASSWORD), 401);
     assert.equal(await login('brand-new-pass'), 200);
+  });
+
+  test('a wrong password in Settings is refused without a sign-out reply', async () => {
+    const { token } = await newUser();
+    for (const [method, path, body] of [
+      ['PATCH', '/auth/password', { currentPassword: 'wrong', newPassword: 'brand-new-pass' }],
+      ['POST', '/auth/recovery-key/regenerate', { password: 'wrong' }],
+      ['DELETE', '/auth/account', { password: 'wrong' }],
+    ]) {
+      // The app signs the user out on any 401.
+      assert.equal((await api(method, path, { token, body })).status, 403, path);
+    }
+    assert.equal((await api('GET', '/auth/verify', { token })).status, 200);
   });
 
   test('changing the password ends other logins but not this one', async () => {

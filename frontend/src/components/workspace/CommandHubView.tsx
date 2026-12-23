@@ -370,7 +370,7 @@ export default function CommandHubView({
               {stats?.html ?? recentHtmlFiles.length}
             </div>
             <div className="text-[11px] text-zinc-400 mt-0.5">
-              Up to 10 MB each
+              Saved pages & reports
             </div>
           </button>
 

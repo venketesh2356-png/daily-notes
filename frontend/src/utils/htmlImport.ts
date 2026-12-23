@@ -1,6 +1,7 @@
 export const HTML_DOC_MARKER = '<!--DAILY_NOTES_HTML_DOCUMENT-->';
 export const CHUNKED_CONTENT_PREFIX = '<!--DAILY_NOTES_CHUNKED:';
-export const MAX_HTML_BYTES = 10 * 1024 * 1024; // 10 MB per HTML document (chunked in D1)
+// Matches MAX_FREE_FILE_SIZE_BYTES in the worker; used until the account's own limit loads.
+export const DEFAULT_MAX_HTML_BYTES = 2 * 1024 * 1024;
 
 export function isHtmlDocument(content: string): boolean {
   return content.startsWith(HTML_DOC_MARKER);

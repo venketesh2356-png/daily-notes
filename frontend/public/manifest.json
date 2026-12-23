@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Daily Notes — Daily Work OS",
   "short_name": "Daily Notes",
-  "description": "All-in-One Daily Work OS: Visual notes, 10 MB HTML library, Cloud Files & PDFs, Money & Subscriptions, Kanban & habits, canvas studio, vault, and work toolkit.",
+  "description": "All-in-One Daily Work OS: Visual notes, HTML library, Cloud Files & PDFs, Money & Subscriptions, Kanban & habits, canvas studio, vault, and work toolkit.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
