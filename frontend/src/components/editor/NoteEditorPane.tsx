@@ -58,6 +58,7 @@ import {
 import PomodoroWidget from '../workspace/PomodoroWidget';
 import LockNoteModal from '../workspace/LockNoteModal';
 import ShareNoteModal from '../workspace/ShareNoteModal';
+import ReminderForm from './ReminderForm';
 import ReminderAlertsSwitch from '../ui/ReminderAlertsSwitch';
 import ToggleSwitch from '../ui/ToggleSwitch';
 import ToolbarPopover from '../ui/ToolbarPopover';
@@ -241,8 +242,6 @@ export default function NoteEditorPane({
   const [showTagPopover, setShowTagPopover] = useState(false);
   const [newTagInput, setNewTagInput] = useState('');
   const [showReminderPopover, setShowReminderPopover] = useState(false);
-  const [reminderAt, setReminderAt] = useState('');
-  const [reminderMessage, setReminderMessage] = useState('');
   const [showImagePopover, setShowImagePopover] = useState(false);
   const [imageUrlInput, setImageUrlInput] = useState('');
   const [imageAltInput, setImageAltInput] = useState('');
@@ -1012,14 +1011,6 @@ export default function NoteEditorPane({
     });
   };
 
-  const handleAddReminder = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!reminderAt) return;
-    await onCreateReminder(note.id, new Date(reminderAt).toISOString(), reminderMessage);
-    setReminderAt('');
-    setReminderMessage('');
-  };
-
   return (
     <div className="flex-1 h-full flex flex-col bg-white dark:bg-[#0f1117] min-w-0">
       {/* Top Toolbar */}
@@ -1330,8 +1321,8 @@ export default function NoteEditorPane({
                 <StarIcon size={15} filled={note.isFavorite} />
               </button>
 
-              {/* Reminder Popover */}
-              <div className="relative">
+              {/* Reminder Popover. First on phones, where the end of the toolbar is off screen. */}
+              <div className="relative max-md:order-first">
                 <button
                   type="button"
                   onClick={() => setShowReminderPopover((v) => !v)}
@@ -1394,28 +1385,11 @@ export default function NoteEditorPane({
                       </div>
                     )}
 
-                    <form onSubmit={handleAddReminder} className="space-y-2 border-t border-zinc-200 dark:border-zinc-800 pt-2">
-                      <input
-                        type="datetime-local"
-                        value={reminderAt}
-                        onChange={(e) => setReminderAt(e.target.value)}
-                        required
-                        className="w-full px-2 py-1.5 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-transparent text-zinc-900 dark:text-zinc-100"
-                      />
-                      <input
-                        type="text"
-                        value={reminderMessage}
-                        onChange={(e) => setReminderMessage(e.target.value)}
-                        placeholder="Reminder message (optional)"
-                        className="w-full px-2 py-1.5 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-transparent text-zinc-900 dark:text-zinc-100"
-                      />
-                      <button
-                        type="submit"
-                        className="w-full py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium"
-                      >
-                        Set Reminder
-                      </button>
-                    </form>
+                    <ReminderForm
+                      onAdd={(remindAt, message) =>
+                        onCreateReminder(note.id, remindAt, message)
+                      }
+                    />
 
                     {userId !== undefined && (
                       <div className="border-t border-zinc-200 dark:border-zinc-800 pt-2">

@@ -18,7 +18,7 @@ export default function AmbientAudioDock() {
   if (!state.playing) return null;
 
   return (
-    <div className="fixed bottom-16 md:bottom-4 right-4 z-30 flex items-center gap-2 px-3 py-1.5 rounded-full border border-indigo-200 dark:border-indigo-800/80 bg-white/95 dark:bg-[#161922]/95 backdrop-blur-md shadow-lg text-xs">
+    <div className="fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] md:bottom-4 right-4 z-30 flex items-center gap-2 px-3 py-1.5 rounded-full border border-indigo-200 dark:border-indigo-800/80 bg-white/95 dark:bg-[#161922]/95 backdrop-blur-md shadow-lg text-xs">
       <span className="flex h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
       <button
         type="button"

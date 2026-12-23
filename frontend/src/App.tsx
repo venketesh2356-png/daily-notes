@@ -1509,7 +1509,7 @@ export default function App() {
   }
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex bg-white dark:bg-[#0f1117] text-zinc-900 dark:text-zinc-100 relative">
+    <div className="app-frame w-screen overflow-hidden flex bg-white dark:bg-[#0f1117] text-zinc-900 dark:text-zinc-100 relative">
       {!zenMode && (
         <Sidebar
           user={user}
@@ -1544,9 +1544,7 @@ export default function App() {
       )}
 
       <div
-        className={`flex-1 min-w-0 h-full flex flex-col overflow-hidden ${
-          !zenMode && (!selectedNoteId || isOsFullView) ? 'pb-14 md:pb-0' : ''
-        }`}
+        className="flex-1 min-w-0 h-full flex flex-col overflow-hidden"
       >
         {!zenMode && (
           <NavigationBar
@@ -1780,21 +1778,18 @@ export default function App() {
           </Suspense>
         </ChunkErrorBoundary>
         </div>
+        {!zenMode && <MobileBottomNav onCreateNote={() => void handleCreateNote()} />}
       </div>
 
       {zenMode && (
         <button
           type="button"
           onClick={() => setZenMode(false)}
-          className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-zinc-900/90 dark:bg-zinc-100/90 text-white dark:text-zinc-900 text-xs font-medium shadow-lg hover:opacity-90 transition-opacity"
+          className="fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom))] right-5 z-40 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-zinc-900/90 dark:bg-zinc-100/90 text-white dark:text-zinc-900 text-xs font-medium shadow-lg hover:opacity-90 transition-opacity"
         >
           <MinimizeIcon size={13} />
           <span>Exit Focus (⌘⇧F)</span>
         </button>
-      )}
-
-      {!zenMode && (!selectedNoteId || isOsFullView) && (
-        <MobileBottomNav onCreateNote={() => void handleCreateNote()} />
       )}
 
       <AmbientAudioDock />

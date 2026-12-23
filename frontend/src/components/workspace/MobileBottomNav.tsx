@@ -22,7 +22,7 @@ export default function MobileBottomNav({ onCreateNote }: MobileBottomNavProps) 
     }`;
 
   return (
-    <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 dark:bg-[#13151d]/95 backdrop-blur-md border-t border-zinc-200/80 dark:border-zinc-800/80 px-2 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] flex items-center justify-around">
+    <nav className="md:hidden relative shrink-0 z-30 bg-white/95 dark:bg-[#13151d]/95 backdrop-blur-md border-t border-zinc-200/80 dark:border-zinc-800/80 px-2 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] flex items-center justify-around">
       <button
         type="button"
         onClick={() => {

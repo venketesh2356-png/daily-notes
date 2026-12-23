@@ -304,12 +304,12 @@ export default function Login({ onLogin }: LoginProps) {
     : null;
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#f7f8fa] via-white to-indigo-50/50 dark:from-[#0b0d13] dark:via-[#0f1117] dark:to-indigo-950/20 text-zinc-900 dark:text-zinc-100 flex flex-col items-center justify-center px-4 py-10 relative">
+    <div className="min-h-screen bg-gradient-to-br from-[#f7f8fa] via-white to-indigo-50/50 dark:from-[#0b0d13] dark:via-[#0f1117] dark:to-indigo-950/20 text-zinc-900 dark:text-zinc-100 flex flex-col items-center justify-center px-4 pt-[calc(2.5rem+env(safe-area-inset-top))] pb-[calc(2.5rem+env(safe-area-inset-bottom))] relative">
       <button
         type="button"
         onClick={toggleTheme}
         title="Toggle theme"
-        className="fixed top-4 right-4 z-20 p-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white/90 dark:bg-[#161922]/90 backdrop-blur-sm text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+        className="fixed top-[calc(1rem+env(safe-area-inset-top))] right-4 z-20 p-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white/90 dark:bg-[#161922]/90 backdrop-blur-sm text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
       >
         {theme === 'dark' ? <SunIcon size={16} /> : <MoonIcon size={16} />}
       </button>

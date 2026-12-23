@@ -54,7 +54,7 @@ createRoot(root).render(
     <Toaster
       position="bottom-right"
       // Stay above the bottom menu on phones.
-      containerClassName="max-md:!bottom-20"
+      containerClassName="max-md:!bottom-[calc(5rem+env(safe-area-inset-bottom))] !top-[calc(1rem+env(safe-area-inset-top))]"
       toastOptions={{
         duration: 3000,
         style: {
