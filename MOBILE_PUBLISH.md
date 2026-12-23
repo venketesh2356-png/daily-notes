@@ -5,7 +5,7 @@ Your `frontend/` workspace is pre-configured with `capacitor.config.json`, mobil
 ---
 
 ## 1. Prerequisites
-- **Production Backend Deployed**: Have your HTTPS Railway API URL ready (e.g. `https://api.yourdomain.com/api`).
+- **Production Backend Deployed**: The Cloudflare Worker API is live at `https://daily-notes-api.venketesh2356.workers.dev/api`.
 - **Node.js 20+**
 - **For Android**: Android Studio + SDK (Google Play Console account: \$25 one-time fee)
 - **For iOS**: macOS + Xcode (Apple Developer Program account: \$99/year)
@@ -29,10 +29,10 @@ npx cap add ios
 
 ## 3. Build & Sync Production Web Bundle to Mobile
 
-Create `frontend/.env.production` pointing to your live Railway API:
+`frontend/.env.production` should point to the live Cloudflare Worker API:
 
 ```env
-VITE_API_URL=https://your-project.up.railway.app/api
+VITE_API_URL=https://daily-notes-api.venketesh2356.workers.dev/api
 ```
 
 Then build and sync whenever you update frontend code:
@@ -43,12 +43,12 @@ npm run build
 npx cap sync
 ```
 
-Verify CORS on Railway includes:
+Verify `CORS_ORIGINS` in `worker/wrangler.jsonc` includes:
 - `capacitor://localhost` (iOS)
 - `https://localhost` (Android)
 - `http://localhost`
 
-*(All three are already included in `backend/src/index.ts` `defaultOrigins`.)*
+*(All three are already included.)*
 
 ---
 
@@ -73,7 +73,7 @@ Verify CORS on Railway includes:
 Browser reminder polling works while the app is open. For background mobile push notifications:
 1. Install `@capacitor/push-notifications` (`npx cap sync`).
 2. Create a Firebase project and download `google-services.json` (Android) and `GoogleService-Info.plist` (iOS, with APNs key uploaded to Firebase).
-3. On your Express backend, use `firebase-admin >= 14.5.0` (uses the modern **FCM HTTP v1** API — avoids all legacy Instance ID APIs deprecated in 2027).
+3. Send pushes from the Cloudflare Worker by calling the **FCM HTTP v1** REST API with `fetch`.
 
 ---
 

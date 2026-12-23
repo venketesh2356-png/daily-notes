@@ -1,90 +1,66 @@
-# Production Deployment Guide (Web + Backend + Cloud Storage)
+# Production Deployment Guide (Cloudflare)
 
-## Recommended Stack
-- **Web Frontend**: **Cloudflare Pages** — Live at `https://daily-notes-dxf.pages.dev`
-- **Backend API**: **Cloudflare Workers** (`worker/`) — Live at `https://daily-notes-api.venketesh2356.workers.dev` (with **Railway** Express + PostgreSQL kept in `backend/` as an optional self-hosted alternative)
-- **Database**: **Cloudflare D1** (`daily-notes-db`, zero cold starts, \$0/month free tier)
-- **Cloud Storage (Images/PDFs)**: **Cloudflare R2** (S3-compatible, zero egress fees, 10 GB/month free)
+## Stack
+- **Web frontend**: Cloudflare Pages (`frontend/`), live at `https://daily-notes-os.pages.dev`
+- **API**: Cloudflare Workers (`worker/`), live at `https://daily-notes-api.venketesh2356.workers.dev`
+- **Database**: Cloudflare D1 (`daily-notes-db`)
+- **File storage**: Cloudflare R2 (`daily-notes-storage`)
+
+Bindings, the hourly cron and non-secret variables live in `worker/wrangler.jsonc`.
 
 ---
 
-## 1️⃣ Deploy Backend & PostgreSQL on Railway
+## 1. Local development
 
-1. Push this repository to GitHub.
-2. In **https://railway.app**, click **New Project → Deploy from GitHub repo** and select `daily-notes`.
-3. Set the service **Root Directory** to `backend` (build command: `npm run build`, start command: `npm start`).
-4. Click **Add → PostgreSQL** inside the same Railway project (`DATABASE_URL` is auto-injected).
-5. Add these environment variables in Railway **Variables**:
+1. Create `worker/.dev.vars` (ignored by git) with a local-only secret:
    ```env
-   NODE_ENV=production
-   JWT_SECRET=<long-random-64-char-secret>
-   CORS_ORIGINS=https://your-app.pages.dev,https://your-app.netlify.app
+   JWT_SECRET=<any-long-random-string>
    ```
-   *(Mobile Capacitor origins `capacitor://localhost`, `https://localhost`, and `http://localhost` are already allowed by default in `backend/src/index.ts`.)*
-6. Verify your live backend URL:
+2. Create the local database tables (first time only):
    ```bash
-   curl https://your-project.up.railway.app/api/health
+   npm run db:local
    ```
-   It should return `{"status":"ok",...}`.
+3. Start the API (port 8787) and the frontend (port 5173):
+   ```bash
+   npm run dev
+   ```
+
+Local development uses a local copy of D1 and R2, not production data.
 
 ---
 
-## 2️⃣ Set Up Cloud Storage (Cloudflare R2) for Image Uploads
+## 2. Deploy the API
 
-1. In the **Cloudflare Dashboard → R2 Object Storage**, create a bucket (e.g. `daily-notes-media`).
-2. Enable public access on the bucket via either:
-   - a custom domain (`https://cdn.yourdomain.com`), **or**
-   - Cloudflare's `r2.dev` public URL.
-3. Under **R2 → Manage R2 API Tokens**, create an API token with **Object Read & Write** permissions for that bucket.
-4. Add a **CORS Policy** on your R2 bucket so browsers and mobile apps can upload directly via presigned `PUT` URLs:
-   ```json
-   [
-     {
-       "AllowedOrigins": [
-         "http://localhost:5173",
-         "https://your-app.pages.dev",
-         "https://your-app.netlify.app",
-         "capacitor://localhost",
-         "https://localhost"
-       ],
-       "AllowedMethods": ["PUT", "GET", "HEAD"],
-       "AllowedHeaders": ["Content-Type"],
-       "MaxAgeSeconds": 3600
-     }
-   ]
-   ```
-5. Add these environment variables to Railway:
-   ```env
-   R2_ACCOUNT_ID=<your-cloudflare-account-id>
-   R2_ACCESS_KEY_ID=<your-r2-access-key>
-   R2_SECRET_ACCESS_KEY=<your-r2-secret-key>
-   R2_BUCKET_NAME=daily-notes-media
-   R2_PUBLIC_URL=https://cdn.yourdomain.com
-   ```
+Run from `worker/`:
+
+```bash
+npx wrangler deploy
+```
+
+`JWT_SECRET` must be set as a Worker secret. Only run this for first-time setup or to rotate it; rotating signs everyone out:
+
+```bash
+npx wrangler secret put JWT_SECRET
+```
+
+If you allow a new web address, add it to `CORS_ORIGINS` in `worker/wrangler.jsonc`.
 
 ---
 
-## 3️⃣ Deploy Web Frontend
+## 3. Deploy the frontend
 
-### Option A: Cloudflare Pages (Recommended)
-1. In **Cloudflare Dashboard → Workers & Pages → Create → Pages → Connect to Git**, select your repo.
-2. Build settings:
-   - **Root directory**: `frontend`
-   - **Build command**: `npm run build`
-   - **Build output directory**: `dist`
-3. Environment variables:
-   - `VITE_API_URL` = `https://your-project.up.railway.app/api`
-4. Deploy! Note that `/privacy.html` and `/manifest.json` are served automatically from `frontend/public/`.
+`frontend/.env.production` sets `VITE_API_URL` to the live Worker API. Run from `frontend/`:
 
-### Option B: Netlify
-1. Update `frontend/netlify.toml` with your Railway URL (or set `VITE_API_URL` in Netlify UI).
-2. Connect GitHub repo with **Base directory** `frontend`, **Build command** `npm run build`, **Publish directory** `dist`.
+```bash
+npm run build
+npx wrangler pages deploy dist --project-name daily-notes-os
+```
 
 ---
 
-## 4️⃣ Post-Deploy Checklist
+## 4. Post-deploy checklist
 - [ ] `GET /api/health` returns `200 OK`
-- [ ] Sign up, create a note, add a checklist item, and refresh to verify PostgreSQL persistence
-- [ ] Upload an image in the editor (`Image` toolbar icon → `Upload File (R2)`)
-- [ ] Open `https://your-web-domain/privacy.html` and verify the public Privacy Policy loads
+- [ ] Sign up, create a note, add a checklist item, and refresh to verify it was saved
+- [ ] Upload an image in the editor
+- [ ] Open `/privacy.html` and verify the public Privacy Policy loads
 - [ ] Test **Settings → Download JSON Backup** and **Settings → Delete My Account**

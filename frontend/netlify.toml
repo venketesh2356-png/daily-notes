@@ -8,4 +8,4 @@ to = "/index.html"
 status = 200
 
 [env.production]
-VITE_API_URL = "https://your-railway-backend-url/api"
+VITE_API_URL = "https://daily-notes-api.venketesh2356.workers.dev/api"

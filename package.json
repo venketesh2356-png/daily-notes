@@ -4,7 +4,8 @@
   "description": "",
   "private": true,
   "scripts": {
-    "dev": "concurrently \"cd backend && npm run dev\" \"cd frontend && npm run dev\""
+    "db:local": "cd worker && npx wrangler d1 execute daily-notes-db --local --file=schema.sql",
+    "dev": "concurrently \"cd worker && npx wrangler dev --port 8787\" \"cd frontend && npm run dev\""
   },
   "keywords": [],
   "author": "",

@@ -1,0 +1,7 @@
+# Secrets
+.env
+.env.local
+worker/.dev.vars*
+
+# Local Cloudflare state
+.wrangler/
