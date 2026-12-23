@@ -488,6 +488,48 @@ describe('saving notes', () => {
     assert.equal((await api('GET', '/notes', { token })).body.length, 0);
   });
 
+  test('a file from a backup goes back to its old address, but only its owner\'s', async () => {
+    const [a, b] = [await newUser(), await newUser()];
+    const upload = async (token, text, headers = {}) => {
+      const res = await fetch(`${server.baseUrl}/files/upload`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`, 'Content-Type': 'text/plain',
+          'X-Filename': 'a.txt', 'X-Category': 'work', ...headers,
+        },
+        body: text,
+      });
+      assert.equal(res.status, 201);
+      return res.json();
+    };
+    const pathOf = (f) => f.publicUrl.split('/uploads/file/')[1];
+    const read = (path) => fetch(`${server.baseUrl}/uploads/file/${path}`);
+    const old = await upload(a.token, 'first');
+    const path = pathOf(old);
+    const back = { 'X-Restore-Path': path, 'X-Created-At': '2025-01-02T03:04:05.000Z' };
+
+    // Still there: the saved file is never replaced.
+    assert.notEqual(pathOf(await upload(a.token, 'other', back)), path);
+    assert.equal(await (await read(path)).text(), 'first');
+
+    assert.equal((await api('DELETE', `/files/${old.id}`, { token: a.token })).status, 200);
+    assert.equal((await read(path)).status, 404);
+    // Someone else cannot take the address.
+    assert.match(pathOf(await upload(b.token, 'stolen', back)), new RegExp(`^${b.user.id}/`));
+    assert.equal((await read(path)).status, 404);
+
+    const restored = await upload(a.token, 'first', back);
+    assert.equal(pathOf(restored), path);
+    assert.equal(restored.createdAt, back['X-Created-At']);
+    assert.equal(await (await read(path)).text(), 'first');
+
+    for (const bad of [`${a.user.id}/../x`, `${a.user.id}/a/b`, `${a.user.id}/`]) {
+      const res = await upload(a.token, 'x', { 'X-Restore-Path': bad, 'X-Created-At': '2999-01-01' });
+      assert.match(pathOf(res), /^\d+\/\d{13}-[a-f0-9]+-a\.txt$/);
+      assert.ok(Date.parse(res.createdAt) <= Date.now());
+    }
+  });
+
   test('trash, restore and permanent delete', async () => {
     const { token } = await newUser();
     const note = await newNote(token);

@@ -3,6 +3,7 @@ import {
   compressImageForUpload,
   type ImageCompressionResult,
 } from '../utils/imageCompress';
+import { filePath, fromBase64, type BackupFile } from '../utils/backupFiles';
 
 export interface CloudFile {
   id: number;
@@ -104,6 +105,28 @@ export const filesApi = {
   ): Promise<CloudFile> => {
     const res = await filesApi.uploadFileWithStats(file, category, maxAllowedBytes);
     return res.file;
+  },
+
+  downloadBytes: async (file: { publicUrl: string }): Promise<Uint8Array> => {
+    const res = await client.get<ArrayBuffer>(`/uploads/file/${filePath(file.publicUrl)}`, {
+      responseType: 'arraybuffer',
+    });
+    return new Uint8Array(res.data);
+  },
+
+  /** Put a file from a backup back exactly as it was, at its old address if that is free. */
+  restoreFile: async (file: BackupFile): Promise<CloudFile> => {
+    const res = await client.post<CloudFile>('/files/upload', new Blob([fromBase64(file.data)]), {
+      headers: {
+        'Content-Type': file.contentType,
+        'X-Filename': encodeURIComponent(file.name),
+        'X-Category': file.category,
+        'X-Created-At': file.createdAt,
+        'X-Restore-Path': filePath(file.publicUrl),
+      },
+      transformRequest: [(data) => data],
+    });
+    return res.data;
   },
 
   updateFile: async (

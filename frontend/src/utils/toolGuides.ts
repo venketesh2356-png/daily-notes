@@ -216,7 +216,7 @@ export const TOOL_GUIDES: ToolGuideEntry[] = [
     },
     subTools: [
       { name: 'Template Gallery (12)', desc: 'Meeting Notes, Daily Journal, Project Plan, Cornell Study, Decision Log, and more.' },
-      { name: 'Download JSON Backup', desc: 'Exports all notes, folders, tags, checklists, reminders, and OS tools.' },
+      { name: 'Download JSON Backup', desc: 'Exports all notes, uploaded files, folders, tags, checklists, reminders, and OS tools.' },
       { name: 'Restore JSON Backup', desc: 'Non-destructive merge restore with preview counts before importing.' },
       { name: 'Bulk .md / .txt Import', desc: 'Upload multiple text/Markdown files into any chosen notebook.' },
       { name: 'Mobile Share Target & Web Clipper', desc: 'Share links, quotes, images, PDFs, or HTML files directly from your phone or browser bookmarklet into Notes, Today’s Journal, Read-Later, Kanban, or Cloud Files.' },

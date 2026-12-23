@@ -77,7 +77,7 @@ export function buildCorsHeaders(
 
   const headers: Record<string, string> = {
     "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type,Authorization,X-Filename,X-Category",
+    "Access-Control-Allow-Headers": "Content-Type,Authorization,X-Filename,X-Category,X-Created-At,X-Restore-Path",
     "Access-Control-Allow-Credentials": "true",
     Vary: "Origin",
   };

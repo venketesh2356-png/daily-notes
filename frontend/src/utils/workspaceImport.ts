@@ -1,4 +1,5 @@
 import { authApi } from '../api/auth';
+import { filesApi } from '../api/files';
 import { foldersApi } from '../api/folders';
 import { notesApi } from '../api/notes';
 import { remindersApi } from '../api/reminders';
@@ -6,6 +7,13 @@ import { tagsApi } from '../api/tags';
 import { workspaceApi } from '../api/workspace';
 import type { ChecklistItem, Reminder } from '../types';
 import { mergeToolBackup, planNoteRestore, type NoteIdentity } from './backupPlan';
+import {
+  filePath,
+  planFileRestore,
+  readBackupFiles,
+  updateFileLinks,
+  type BackupFile,
+} from './backupFiles';
 import { flushModules } from './cloudModules';
 import { isChunkedContent } from './htmlImport';
 import { sameJson } from './merge';
@@ -55,6 +63,8 @@ export interface ParsedBackup {
   tags: BackupTag[];
   notes: BackupNote[];
   workspaceModules: BackupWorkspaceModule[];
+  /** Empty in backups made before files were included. */
+  files: BackupFile[];
 }
 
 export interface RestoreSummary {
@@ -64,6 +74,7 @@ export interface RestoreSummary {
   /** Already in the account, so left exactly as they are. */
   notesAlreadyThere: number;
   modulesRestored: number;
+  filesRestored: number;
   failedCount: number;
 }
 
@@ -99,14 +110,17 @@ export function parseBackupJson(rawText: string): ParsedBackup {
       )
     : [];
 
+  const files = readBackupFiles(obj.files);
+
   if (
+    files.length === 0 &&
     folders.length === 0 &&
     tags.length === 0 &&
     notes.length === 0 &&
     workspaceModules.length === 0
   ) {
     throw new Error(
-      'No Daily Notes folders, tags, notes, or workspace modules were found in this backup.'
+      'No Daily Notes folders, tags, notes, files, or workspace modules were found in this backup.'
     );
   }
 
@@ -117,6 +131,7 @@ export function parseBackupJson(rawText: string): ParsedBackup {
     tags,
     notes,
     workspaceModules,
+    files,
   };
 }
 
@@ -126,6 +141,7 @@ export function describeRestore(summary: RestoreSummary): string {
     `Restored ${count(summary.notesRestored, 'note')}`,
     summary.notesAlreadyThere > 0 &&
       `${summary.notesAlreadyThere} already in your account, left as they are`,
+    summary.filesRestored > 0 && count(summary.filesRestored, 'file'),
     summary.foldersCreated > 0 && count(summary.foldersCreated, 'notebook'),
     summary.tagsCreated > 0 && count(summary.tagsCreated, 'tag'),
     summary.modulesRestored > 0 && `${count(summary.modulesRestored, 'tool')} updated`,
@@ -144,11 +160,13 @@ export async function restoreWorkspaceBackup(
 
   onProgress?.('Comparing with your account...', 0, 1);
   await flushModules();
-  const [existingFolders, existingTags, account] = await Promise.all([
+  const [existingFolders, existingTags, account, accountFiles] = await Promise.all([
     foldersApi.getFolders(),
     tagsApi.getTags(),
     authApi.exportAllData(),
+    parsed.files.length > 0 ? filesApi.listFiles().then((r) => r.files) : [],
   ]);
+  const { missing: missingFiles, links } = planFileRestore(parsed.files, accountFiles);
   const { missing, alreadyThere } = planNoteRestore(
     parsed.notes,
     account.notes as NoteIdentity[]
@@ -157,6 +175,7 @@ export async function restoreWorkspaceBackup(
   const totalSteps =
     parsed.folders.length +
     parsed.tags.length +
+    missingFiles.length +
     missing.length +
     modulesToRestore.length;
   let step = 0;
@@ -165,7 +184,23 @@ export async function restoreWorkspaceBackup(
   let tagsCreated = 0;
   let notesRestored = 0;
   let modulesRestored = 0;
+  let filesRestored = 0;
   let failedCount = 0;
+
+  // Before the notes, which may need the files' new addresses.
+  for (const f of missingFiles) {
+    step++;
+    onProgress?.(`Restoring file: ${f.name}`, step, totalSteps);
+    try {
+      const restored = await filesApi.restoreFile(f);
+      if (filePath(restored.publicUrl) !== filePath(f.publicUrl)) {
+        links.set(filePath(f.publicUrl), restored.publicUrl);
+      }
+      filesRestored++;
+    } catch {
+      failedCount++;
+    }
+  }
 
   const folderByName = new Map<string, number>();
   for (const f of existingFolders) {
@@ -257,7 +292,7 @@ export async function restoreWorkspaceBackup(
     try {
       const created = await notesApi.createNote({
         title: noteTitle,
-        content: typeof n.content === 'string' ? n.content : '',
+        content: typeof n.content === 'string' ? updateFileLinks(n.content, links) : '',
         noteDate: n.noteDate || new Date().toISOString(),
         folderId: mappedFolderId,
         icon: typeof n.icon === 'string' ? n.icon : null,
@@ -302,8 +337,12 @@ export async function restoreWorkspaceBackup(
       continue;
     }
     try {
-      const payload =
-        typeof mod.data === 'string' ? JSON.parse(mod.data) : mod.data;
+      const payload = JSON.parse(
+        updateFileLinks(
+          typeof mod.data === 'string' ? mod.data : JSON.stringify(mod.data),
+          links
+        )
+      );
       const now = await workspaceApi.getModule<unknown>(mod.moduleKey);
       const merged = mergeToolBackup(now.data, payload);
       if (sameJson(merged, now.data)) continue;
@@ -320,6 +359,7 @@ export async function restoreWorkspaceBackup(
     notesRestored,
     notesAlreadyThere: alreadyThere,
     modulesRestored,
+    filesRestored,
     failedCount,
   };
 }

@@ -19,6 +19,7 @@ import {
   describeRestore,
   restoreWorkspaceBackup,
 } from '../../utils/workspaceImport';
+import { describeLeftOut } from '../../utils/workspaceBackup';
 import { ToolGuideButton } from '../ui/ToolGuide';
 import GoogleDriveConnectCard from './GoogleDriveConnectCard';
 import {
@@ -97,18 +98,23 @@ export default function GoogleDriveSyncSection({
   const handleSyncNow = async () => {
     setSyncing(true);
     try {
-      const res = await syncWorkspaceToGoogleDrive(true);
+      const res = await syncWorkspaceToGoogleDrive(true, (label, current, total) =>
+        setRestoreProgress({ label, current, total })
+      );
       setMeta(loadDriveMeta());
       await loadBackups();
-      toast.success(
-        `Synced workspace to Google Drive (${formatByteSize(res.sizeBytes)})`
-      );
+      if (res.leftOut.length > 0) toast.error(describeLeftOut(res.leftOut), { duration: 12000 });
+      else
+        toast.success(
+          `Synced workspace to Google Drive (${formatByteSize(res.sizeBytes)})`
+        );
     } catch (err: unknown) {
       if (err instanceof DriveAuthError) handleAuthLost();
       toast.error(
         err instanceof Error ? err.message : 'Google Drive sync failed'
       );
     } finally {
+      setRestoreProgress(null);
       setSyncing(false);
     }
   };

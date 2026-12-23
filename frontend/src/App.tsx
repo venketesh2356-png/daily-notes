@@ -1809,6 +1809,7 @@ export default function App() {
             onWorkspaceImported={async () => {
               await invalidateWorkspace();
               await queryClient.invalidateQueries({ queryKey: ['workspace'] });
+              await queryClient.invalidateQueries({ queryKey: ['cloud-files'] });
             }}
             onOpenAppearance={() => setAppearanceOpen(true)}
             onStartTour={handleStartTour}

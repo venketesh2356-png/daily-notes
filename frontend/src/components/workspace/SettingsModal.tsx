@@ -8,6 +8,7 @@ import { formatByteSize } from '../../utils/htmlImport';
 import { useUIStore } from '../../store/uiStore';
 import GoogleSignInButton from '../ui/GoogleSignInButton';
 import ReminderAlertsSwitch from '../ui/ReminderAlertsSwitch';
+import { createWorkspaceBackup, describeLeftOut } from '../../utils/workspaceBackup';
 import { resumePush } from '../../utils/pushDevice';
 import GoogleDriveSyncSection from './GoogleDriveSyncSection';
 import {
@@ -151,10 +152,9 @@ export default function SettingsModal({
   const handleExportAll = async () => {
     setExporting(true);
     try {
-      const data = await authApi.exportAllData();
-      const blob = new Blob([JSON.stringify(data, null, 2)], {
-        type: 'application/json;charset=utf-8',
-      });
+      const { blob, leftOut } = await createWorkspaceBackup((label, current, total) =>
+        setImportProgress({ label, current, total })
+      );
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -162,11 +162,14 @@ export default function SettingsModal({
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      toast.success('Workspace backup downloaded');
+      // Phones can take a while to save a large backup.
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      if (leftOut.length > 0) toast.error(describeLeftOut(leftOut), { duration: 12000 });
+      else toast.success(`Backup downloaded (${formatByteSize(blob.size)})`);
     } catch {
       toast.error('Failed to export backup');
     } finally {
+      setImportProgress(null);
       setExporting(false);
     }
   };
@@ -566,7 +569,7 @@ export default function SettingsModal({
               <span>Backup, Restore &amp; Import</span>
             </div>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Export your workspace, merge-restore a previous JSON backup, or bulk-import Markdown (
+              Export your workspace with its uploaded files, merge-restore a previous JSON backup, or bulk-import Markdown (
               <code className="px-1 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 font-mono text-[10px]">
                 .md
               </code>
@@ -639,12 +642,15 @@ export default function SettingsModal({
                 <div className="text-[11px] text-zinc-600 dark:text-zinc-300 tabular-nums">
                   Found <strong>{parsedBackup.folders.length}</strong> notebooks,{' '}
                   <strong>{parsedBackup.tags.length}</strong> tags,{' '}
-                  <strong>{parsedBackup.notes.length}</strong> notes, and{' '}
+                  <strong>{parsedBackup.notes.length}</strong> notes,{' '}
+                  <strong>{parsedBackup.files.length}</strong> uploaded files, and{' '}
                   <strong>{parsedBackup.workspaceModules.length}</strong> workspace modules.
                 </div>
                 <div className="text-[11px] text-zinc-600 dark:text-zinc-300">
                   Only what is missing is added. Anything already in your account stays
-                  as it is. Uploaded files are not part of a backup.
+                  as it is.
+                  {parsedBackup.files.length === 0 &&
+                    ' This backup has no uploaded files in it.'}
                 </div>
                 {parsedBackup.workspaceModules.length > 0 && (
                   <label className="inline-flex items-center gap-2 text-[11px] text-zinc-700 dark:text-zinc-300 cursor-pointer">

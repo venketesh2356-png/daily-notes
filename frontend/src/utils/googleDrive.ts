@@ -1,4 +1,4 @@
-import { authApi } from '../api/auth';
+import { createWorkspaceBackup } from './workspaceBackup';
 
 export const GOOGLE_DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 export const GDRIVE_CLIENT_ID_KEY = 'daily-notes-gdrive-client-id';
@@ -504,11 +504,28 @@ export async function uploadBlobToDrive(
     type: `multipart/related; boundary=${boundary}`,
   });
 
+  // Google allows 5 MB in one request. Backups with files in them get bigger.
+  const large = folderKind === 'backups' && blob.size > 4 * 1024 * 1024;
+  const uploadType = large ? 'resumable' : 'multipart';
   const url = existingFileId
-    ? `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(existingFileId)}?uploadType=multipart&fields=id,name,mimeType,size,modifiedTime,webViewLink,webContentLink`
-    : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,size,modifiedTime,webViewLink,webContentLink';
+    ? `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(existingFileId)}?uploadType=${uploadType}&fields=id,name,mimeType,size,modifiedTime,webViewLink,webContentLink`
+    : `https://www.googleapis.com/upload/drive/v3/files?uploadType=${uploadType}&fields=id,name,mimeType,size,modifiedTime,webViewLink,webContentLink`;
 
-  const res = await driveFetch(url, token, {
+  const sendLarge = async () => {
+    const start = await driveFetch(url, token, {
+      method: existingFileId ? 'PATCH' : 'POST',
+      headers: {
+        'Content-Type': 'application/json; charset=UTF-8',
+        'X-Upload-Content-Type': mimeType || 'application/octet-stream',
+      },
+      body: JSON.stringify(metadata),
+    });
+    const uploadUrl = start.headers.get('Location');
+    if (!start.ok || !uploadUrl) return start;
+    return driveFetch(uploadUrl, token, { method: 'PUT', body: blob });
+  };
+
+  const res = large ? await sendLarge() : await driveFetch(url, token, {
     method: existingFileId ? 'PATCH' : 'POST',
     headers: {
       'Content-Type': `multipart/related; boundary=${boundary}`,
@@ -605,15 +622,16 @@ function buildSnapshotFilename(): string {
 }
 
 export async function syncWorkspaceToGoogleDrive(
-  createDatedSnapshot = true
+  createDatedSnapshot = true,
+  onProgress?: (label: string, current: number, total: number) => void
 ): Promise<{
   latestFile: GoogleDriveFile;
   snapshotFile?: GoogleDriveFile;
   sizeBytes: number;
+  leftOut: string[];
 }> {
-  const data = await authApi.exportAllData();
-  const serialized = JSON.stringify(data, null, 2);
-  const blob = new Blob([serialized], { type: 'application/json;charset=utf-8' });
+  const { blob, leftOut } = await createWorkspaceBackup(onProgress);
+  onProgress?.('Uploading to Google Drive...', 0, 1);
 
   const existingBackups = await listDriveFiles('backups');
   const latestExisting = existingBackups.find(
@@ -651,5 +669,6 @@ export async function syncWorkspaceToGoogleDrive(
     latestFile,
     snapshotFile,
     sizeBytes: blob.size,
+    leftOut,
   };
 }

@@ -2158,12 +2158,30 @@ export default {
           }
         }
 
-        const key = `uploads/${userId}/${Date.now()}-${randomHex(6)}-${safeName}`;
+        // Restoring a backup: use the old address if it is this person's and free,
+        // so links in notes work again.
+        const oldPath = request.headers.get("X-Restore-Path") ?? "";
+        const oldKey =
+          /^(\d+)\/[a-z0-9_-][a-z0-9._-]{0,139}$/.exec(oldPath)?.[1] === String(userId) &&
+          !oldPath.includes("..")
+            ? `uploads/${oldPath}`
+            : null;
+        const oldKeyFree =
+          oldKey !== null &&
+          !(await env.DB.prepare(`SELECT 1 FROM "R2Object" WHERE "key" = ?1
+                                  UNION SELECT 1 FROM "UserFile" WHERE "r2Key" = ?1`)
+            .bind(oldKey)
+            .first());
+        const key =
+          oldKey && oldKeyFree
+            ? oldKey
+            : `uploads/${userId}/${Date.now()}-${randomHex(6)}-${safeName}`;
         await env.STORAGE.put(key, buf, {
           httpMetadata: { contentType },
         });
 
-        const now = new Date().toISOString();
+        const madeAt = Date.parse(request.headers.get("X-Created-At") ?? "");
+        const now = new Date(madeAt <= Date.now() ? madeAt : Date.now()).toISOString();
         const [, insertRes] = await env.DB.batch([
           env.DB.prepare(
             `INSERT INTO "R2Object" ("key", "userId", "noteId", "kind", "sizeBytes", "contentType", "createdAt")
