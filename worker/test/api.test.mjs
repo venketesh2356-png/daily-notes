@@ -446,6 +446,36 @@ describe('saving notes', () => {
     assert.equal((await put('x'.repeat(1_600_000))).status, 413);
   });
 
+  test("today and months follow the user's own clock", async () => {
+    const { token } = await newUser();
+    // 1 March 2030 in India runs from 18:30 UTC the evening before.
+    const early = await newNote(token, { title: '2 AM', noteDate: '2030-02-28T20:30:00.000Z' });
+    await newNote(token, { title: 'next day', noteDate: '2030-03-01T19:00:00.000Z' });
+    const day = 'from=2030-02-28T18:30:00.000Z&to=2030-03-01T18:30:00.000Z';
+    const ids = async (query) =>
+      (await api('GET', `/notes?${query}`, { token })).body.map((n) => n.id);
+    assert.deepEqual(await ids(`view=today&${day}`), [early.id]);
+    assert.deepEqual(await ids(`date=2030-03-01&${day}`), [early.id]);
+    assert.equal((await api('GET', `/notes/stats?${day}`, { token })).body.today, 1);
+    const month = 'month=2030-03&from=2030-02-28T18:30:00.000Z&to=2030-03-31T18:30:00.000Z';
+    assert.equal((await ids(month)).length, 2);
+    assert.equal((await ids('month=2030-03')).length, 1); // older pages send no times
+    assert.equal((await api('GET', '/notes?view=today&from=x&to=y', { token })).status, 200);
+  });
+
+  test('a restored note keeps its times and stays archived or in Trash', async () => {
+    const { token } = await newUser();
+    const times = { createdAt: '2024-01-02T03:04:05.678Z', updatedAt: '2024-02-02T00:00:00.000Z' };
+    const archived = await newNote(token, { ...times, isArchived: true });
+    const trashed = await newNote(token, { isTrashed: true, createdAt: '2999-01-01T00:00:00Z' });
+    assert.equal(archived.createdAt, times.createdAt);
+    assert.equal(archived.updatedAt, times.updatedAt);
+    assert.ok(archived.isArchived);
+    assert.ok(trashed.isTrashed && trashed.trashedAt);
+    assert.ok(trashed.createdAt < '2999');
+    assert.equal((await api('GET', '/notes', { token })).body.length, 0);
+  });
+
   test('trash, restore and permanent delete', async () => {
     const { token } = await newUser();
     const note = await newNote(token);

@@ -16,6 +16,7 @@ import {
 } from '../../utils/googleDrive';
 import {
   parseBackupJson,
+  describeRestore,
   restoreWorkspaceBackup,
 } from '../../utils/workspaceImport';
 import { ToolGuideButton } from '../ui/ToolGuide';
@@ -115,7 +116,7 @@ export default function GoogleDriveSyncSection({
   const handleRestoreBackup = async (file: GoogleDriveFile) => {
     if (
       !window.confirm(
-        `Merge-restore "${file.name}" from your Google Drive into this workspace? Existing notes will not be deleted.`
+        `Merge-restore "${file.name}" from your Google Drive into this workspace? Only missing notes are added. Notes already here stay as they are.`
       )
     ) {
       return;
@@ -132,7 +133,8 @@ export default function GoogleDriveSyncSection({
       await queryClient.invalidateQueries({ queryKey: ['auth', 'usage'] });
       if (onWorkspaceImported) await onWorkspaceImported();
       toast.success(
-        `Restored ${summary.notesRestored} notes, ${summary.foldersCreated} notebooks, ${summary.tagsCreated} tags`
+        describeRestore(summary),
+        { duration: 8000 }
       );
     } catch (err: unknown) {
       if (err instanceof DriveAuthError) handleAuthLost();

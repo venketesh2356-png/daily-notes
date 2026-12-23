@@ -1,8 +1,14 @@
+import { authApi } from '../api/auth';
 import { foldersApi } from '../api/folders';
 import { notesApi } from '../api/notes';
+import { remindersApi } from '../api/reminders';
 import { tagsApi } from '../api/tags';
 import { workspaceApi } from '../api/workspace';
-import type { ChecklistItem } from '../types';
+import type { ChecklistItem, Reminder } from '../types';
+import { mergeToolBackup, planNoteRestore, type NoteIdentity } from './backupPlan';
+import { flushModules } from './cloudModules';
+import { isChunkedContent } from './htmlImport';
+import { sameJson } from './merge';
 
 interface BackupFolder {
   id?: number;
@@ -22,9 +28,11 @@ interface BackupNoteTagRef {
   tag?: { id?: number; name?: string };
 }
 
-interface BackupNote {
-  title?: string;
-  content?: string;
+interface BackupNote extends NoteIdentity {
+  updatedAt?: string;
+  isArchived?: boolean;
+  isTrashed?: boolean;
+  reminders?: Partial<Reminder>[];
   noteDate?: string;
   folderId?: number | null;
   icon?: string | null;
@@ -53,6 +61,8 @@ export interface RestoreSummary {
   foldersCreated: number;
   tagsCreated: number;
   notesRestored: number;
+  /** Already in the account, so left exactly as they are. */
+  notesAlreadyThere: number;
   modulesRestored: number;
   failedCount: number;
 }
@@ -110,16 +120,44 @@ export function parseBackupJson(rawText: string): ParsedBackup {
   };
 }
 
+export function describeRestore(summary: RestoreSummary): string {
+  const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+  const parts = [
+    `Restored ${count(summary.notesRestored, 'note')}`,
+    summary.notesAlreadyThere > 0 &&
+      `${summary.notesAlreadyThere} already in your account, left as they are`,
+    summary.foldersCreated > 0 && count(summary.foldersCreated, 'notebook'),
+    summary.tagsCreated > 0 && count(summary.tagsCreated, 'tag'),
+    summary.modulesRestored > 0 && `${count(summary.modulesRestored, 'tool')} updated`,
+    summary.failedCount > 0 && `${summary.failedCount} could not be restored`,
+  ];
+  return parts.filter(Boolean).join(' · ');
+}
+
+/** Adds what is missing. Nothing already in the account is changed or removed. */
 export async function restoreWorkspaceBackup(
   parsed: ParsedBackup,
   options: { restoreModules: boolean },
   onProgress?: (label: string, current: number, total: number) => void
 ): Promise<RestoreSummary> {
   const modulesToRestore = options.restoreModules ? parsed.workspaceModules : [];
+
+  onProgress?.('Comparing with your account...', 0, 1);
+  await flushModules();
+  const [existingFolders, existingTags, account] = await Promise.all([
+    foldersApi.getFolders(),
+    tagsApi.getTags(),
+    authApi.exportAllData(),
+  ]);
+  const { missing, alreadyThere } = planNoteRestore(
+    parsed.notes,
+    account.notes as NoteIdentity[]
+  );
+
   const totalSteps =
     parsed.folders.length +
     parsed.tags.length +
-    parsed.notes.length +
+    missing.length +
     modulesToRestore.length;
   let step = 0;
 
@@ -128,11 +166,6 @@ export async function restoreWorkspaceBackup(
   let notesRestored = 0;
   let modulesRestored = 0;
   let failedCount = 0;
-
-  const [existingFolders, existingTags] = await Promise.all([
-    foldersApi.getFolders(),
-    tagsApi.getTags(),
-  ]);
 
   const folderByName = new Map<string, number>();
   for (const f of existingFolders) {
@@ -191,7 +224,8 @@ export async function restoreWorkspaceBackup(
     }
   }
 
-  for (const n of parsed.notes) {
+  // Oldest first, so lists keep their order.
+  for (const n of [...missing].reverse()) {
     step++;
     const noteTitle =
       typeof n.title === 'string' && n.title.trim()
@@ -215,8 +249,13 @@ export async function restoreWorkspaceBackup(
       }
     }
 
+    if (typeof n.content === 'string' && isChunkedContent(n.content)) {
+      failedCount++; // the backup was too big to include this note's text
+      continue;
+    }
+
     try {
-      await notesApi.createNote({
+      const created = await notesApi.createNote({
         title: noteTitle,
         content: typeof n.content === 'string' ? n.content : '',
         noteDate: n.noteDate || new Date().toISOString(),
@@ -225,6 +264,10 @@ export async function restoreWorkspaceBackup(
         coverColor: typeof n.coverColor === 'string' ? n.coverColor : null,
         isPinned: Boolean(n.isPinned),
         isFavorite: Boolean(n.isFavorite),
+        isArchived: Boolean(n.isArchived),
+        isTrashed: Boolean(n.isTrashed),
+        createdAt: n.createdAt,
+        updatedAt: n.updatedAt,
         tagIds: Array.from(new Set(mappedTagIds)),
         checklistItems: Array.isArray(n.checklistItems)
           ? n.checklistItems
@@ -236,6 +279,16 @@ export async function restoreWorkspaceBackup(
           : [],
       });
       notesRestored++;
+      for (const r of n.reminders ?? []) {
+        if (!r.remindAt || r.fired || Date.parse(r.remindAt) <= Date.now()) continue;
+        await remindersApi
+          .createReminder({
+            noteId: created.id,
+            remindAt: r.remindAt,
+            message: r.message ?? undefined,
+          })
+          .catch(() => failedCount++);
+      }
     } catch {
       failedCount++;
     }
@@ -251,7 +304,10 @@ export async function restoreWorkspaceBackup(
     try {
       const payload =
         typeof mod.data === 'string' ? JSON.parse(mod.data) : mod.data;
-      await workspaceApi.saveModule(mod.moduleKey, payload);
+      const now = await workspaceApi.getModule<unknown>(mod.moduleKey);
+      const merged = mergeToolBackup(now.data, payload);
+      if (sameJson(merged, now.data)) continue;
+      await workspaceApi.saveModule(mod.moduleKey, merged, now.updatedAt);
       modulesRestored++;
     } catch {
       failedCount++;
@@ -262,6 +318,7 @@ export async function restoreWorkspaceBackup(
     foldersCreated,
     tagsCreated,
     notesRestored,
+    notesAlreadyThere: alreadyThere,
     modulesRestored,
     failedCount,
   };

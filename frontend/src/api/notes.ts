@@ -1,3 +1,4 @@
+import { localDayRange, localMonthRange } from '../utils/dayRange';
 import client from './client';
 import type {
   ChecklistItem,
@@ -42,6 +43,11 @@ export interface CreateNotePayload {
   isFavorite?: boolean;
   tagIds?: number[];
   checklistItems?: ChecklistItem[];
+  /** The rest is for restoring a backup. */
+  isArchived?: boolean;
+  isTrashed?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface UpdateNotePayload {
@@ -65,7 +71,9 @@ export interface UpdateNotePayload {
 
 export const notesApi = {
   getStats: async (): Promise<NoteStats> => {
-    const res = await client.get<NoteStats>('/notes/stats');
+    const res = await client.get<NoteStats>('/notes/stats', {
+      params: localDayRange(),
+    });
     return res.data;
   },
 
@@ -73,6 +81,9 @@ export const notesApi = {
     const queryParams = params
       ? {
           ...params,
+          ...(params.view === 'today' && localDayRange()),
+          ...(params.month && localMonthRange(params.month)),
+          ...(params.date && localDayRange(params.date)),
           includeHtml: params.includeHtml ? '1' : undefined,
         }
       : undefined;

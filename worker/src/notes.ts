@@ -298,6 +298,19 @@ function getDayBounds(date = new Date()) {
   return { start: start.toISOString(), end: end.toISOString() };
 }
 
+/** The day or month on the user's own clock, sent by the app as exact times. */
+function getClientRange(url: URL): { start: string; end: string } | null {
+  const start = parseTime(url.searchParams.get("from"));
+  const end = parseTime(url.searchParams.get("to"));
+  return start && end && start < end ? { start, end } : null;
+}
+
+function parseTime(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const ms = Date.parse(value);
+  return Number.isNaN(ms) ? null : new Date(ms).toISOString();
+}
+
 function parseDateBounds(dateStr: string): { start: string; end: string } | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
   if (match) {
@@ -430,9 +443,10 @@ export async function getHydratedNoteById(
 export async function handleNoteStats(
   db: D1Database,
   userId: number,
+  url: URL,
   cors: Record<string, string>
 ): Promise<Response> {
-  const { start, end } = getDayBounds();
+  const { start, end } = getClientRange(url) ?? getDayBounds();
 
   const row = await db
     .prepare(
@@ -501,7 +515,7 @@ export async function handleListNotes(
     if (view === "favorites") {
       conditions.push(`n."isFavorite" = 1`);
     } else if (view === "today") {
-      const { start, end } = getDayBounds();
+      const { start, end } = getClientRange(url) ?? getDayBounds();
       conditions.push(`n."noteDate" >= ?`, `n."noteDate" < ?`);
       binds.push(start, end);
       if (!includeHtml) {
@@ -535,13 +549,13 @@ export async function handleListNotes(
   }
 
   if (date) {
-    const bounds = parseDateBounds(date);
+    const bounds = getClientRange(url) ?? parseDateBounds(date);
     if (bounds) {
       conditions.push(`n."noteDate" >= ?`, `n."noteDate" < ?`);
       binds.push(bounds.start, bounds.end);
     }
   } else if (month) {
-    const bounds = parseMonthBounds(month);
+    const bounds = getClientRange(url) ?? parseMonthBounds(month);
     if (bounds) {
       conditions.push(`n."noteDate" >= ?`, `n."noteDate" < ?`);
       binds.push(bounds.start, bounds.end);
@@ -587,9 +601,10 @@ export async function handleListNotes(
 export async function handleTodayNotes(
   db: D1Database,
   userId: number,
+  url: URL,
   cors: Record<string, string>
 ): Promise<Response> {
-  const { start, end } = getDayBounds();
+  const { start, end } = getClientRange(url) ?? getDayBounds();
   const res = await db
     .prepare(
       `SELECT * FROM "Note"
@@ -690,27 +705,39 @@ export async function handleCreateNote(
   }
 
   const now = new Date().toISOString();
+  // A restored backup keeps its original times and stays archived or in Trash.
+  const pastTime = (value: unknown) => {
+    const time = parseTime(value);
+    return time && time < now ? time : now;
+  };
+  const createdAt = pastTime(body.createdAt);
+  const updatedAt = pastTime(body.updatedAt);
+  const isArchived = body.isArchived === true ? 1 : 0;
+  const isTrashed = body.isTrashed === true ? 1 : 0;
   const initialContent =
     shouldOffloadR2 || shouldChunkD1
       ? buildChunkedPlaceholder(content)
       : content;
   const insertRes = await db
     .prepare(
-      `INSERT INTO "Note" ("title", "content", "createdAt", "updatedAt", "noteDate", "userId", "folderId", "isPinned", "isFavorite", "icon", "coverColor")
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO "Note" ("title", "content", "createdAt", "updatedAt", "noteDate", "userId", "folderId", "isPinned", "isFavorite", "icon", "coverColor", "isArchived", "isTrashed", "trashedAt")
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .bind(
       title,
       initialContent,
-      now,
-      now,
+      createdAt,
+      updatedAt,
       noteDate,
       userId,
       folderId,
       isPinned,
       isFavorite,
       icon,
-      coverColor
+      coverColor,
+      isArchived,
+      isTrashed,
+      isTrashed ? now : null
     )
     .run();
 

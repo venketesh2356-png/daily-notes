@@ -1258,10 +1258,10 @@ export default {
 
       // Notes routes
       if (path === "/api/notes/stats" && method === "GET") {
-        return handleNoteStats(env.DB, userId, cors);
+        return handleNoteStats(env.DB, userId, url, cors);
       }
       if (path === "/api/notes/today" && method === "GET") {
-        return handleTodayNotes(env.DB, userId, cors);
+        return handleTodayNotes(env.DB, userId, url, cors);
       }
       if (path === "/api/notes/trash" && method === "DELETE") {
         return handleEmptyTrash(env.DB, env.STORAGE, userId, cors);

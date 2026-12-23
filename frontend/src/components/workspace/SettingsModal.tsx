@@ -10,9 +10,11 @@ import GoogleDriveSyncSection from './GoogleDriveSyncSection';
 import {
   importMarkdownFiles,
   parseBackupJson,
+  describeRestore,
   restoreWorkspaceBackup,
   type ParsedBackup,
 } from '../../utils/workspaceImport';
+import { getTodayDateKey } from '../../types/workspace';
 import {
   buildIosShortcutUrl,
   buildShareBookmarklet,
@@ -145,7 +147,7 @@ export default function SettingsModal({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `daily-notes-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `daily-notes-backup-${getTodayDateKey()}.json`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -184,7 +186,8 @@ export default function SettingsModal({
       await queryClient.invalidateQueries({ queryKey: ['auth', 'usage'] });
       if (onWorkspaceImported) await onWorkspaceImported();
       toast.success(
-        `Restored ${summary.notesRestored} notes, ${summary.foldersCreated} notebooks, ${summary.tagsCreated} tags${summary.modulesRestored > 0 ? `, ${summary.modulesRestored} tools` : ''}${summary.failedCount > 0 ? ` (${summary.failedCount} skipped)` : ''}`
+        describeRestore(summary),
+        { duration: 8000 }
       );
     } catch {
       toast.error('Backup restore failed');
@@ -622,6 +625,10 @@ export default function SettingsModal({
                   <strong>{parsedBackup.tags.length}</strong> tags,{' '}
                   <strong>{parsedBackup.notes.length}</strong> notes, and{' '}
                   <strong>{parsedBackup.workspaceModules.length}</strong> workspace modules.
+                </div>
+                <div className="text-[11px] text-zinc-600 dark:text-zinc-300">
+                  Only what is missing is added. Anything already in your account stays
+                  as it is. Uploaded files are not part of a backup.
                 </div>
                 {parsedBackup.workspaceModules.length > 0 && (
                   <label className="inline-flex items-center gap-2 text-[11px] text-zinc-700 dark:text-zinc-300 cursor-pointer">

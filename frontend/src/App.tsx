@@ -707,6 +707,24 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [isAuthenticated, isOnline, pendingCount, syncOfflineChanges]);
 
+  // "Today" starts again at midnight, even if the app stays open.
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let day = toLocalDateKey(new Date());
+    const check = () => {
+      const now = toLocalDateKey(new Date());
+      if (now === day) return;
+      day = now;
+      void queryClient.invalidateQueries({ queryKey: ['notes'] });
+    };
+    const timer = window.setInterval(check, 30_000);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [isAuthenticated, queryClient]);
+
   // Ask before closing the page while some changes exist only here.
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {

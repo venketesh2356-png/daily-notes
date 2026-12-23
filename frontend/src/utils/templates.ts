@@ -393,7 +393,7 @@ export function exportNoteAsMarkdown(note: Note): void {
   lines.push('');
 
   const metaParts: string[] = [];
-  metaParts.push(`Date: ${new Date(note.noteDate).toISOString().slice(0, 10)}`);
+  metaParts.push(`Date: ${toLocalDateInputValue(note.noteDate)}`);
   if (note.folder) metaParts.push(`Folder: ${note.folder.name}`);
   if (note.tags.length > 0) {
     metaParts.push(`Tags: ${note.tags.map((nt) => `#${nt.tag.name}`).join(', ')}`);
@@ -449,8 +449,8 @@ export function formatRelativeTime(dateString: string): string {
 }
 
 export function toLocalDateInputValue(dateString: string): string {
-  const d = new Date(dateString);
-  if (Number.isNaN(d.getTime())) return new Date().toISOString().slice(0, 10);
+  let d = new Date(dateString);
+  if (Number.isNaN(d.getTime())) d = new Date();
   const year = d.getFullYear();
   const month = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
