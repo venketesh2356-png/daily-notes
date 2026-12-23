@@ -918,7 +918,10 @@ export async function handleUpdateNote(
 
   const now = new Date().toISOString();
 
-  if (shouldCheckAutoVersion) {
+  const isLocking = contentProvided && nextContent.startsWith(ENCRYPTED_PREFIX);
+  const skipReadableVersion =
+    isLocking && !existing.content.startsWith(ENCRYPTED_PREFIX);
+  if (shouldCheckAutoVersion && !skipReadableVersion) {
     await maybeRecordAutoVersion(db, existing, nextTitle, nextContent, now);
   }
 
@@ -947,6 +950,16 @@ export async function handleUpdateNote(
     .prepare(`UPDATE "Note" SET ${sets.join(", ")} WHERE "id" = ? AND "userId" = ?`)
     .bind(...binds)
     .run();
+
+  if (isLocking) {
+    // A locked note must not leave readable copies behind in its history.
+    await db
+      .prepare(
+        `DELETE FROM "NoteVersion" WHERE "noteId" = ? AND instr("content", ?) <> 1`
+      )
+      .bind(noteId, ENCRYPTED_PREFIX)
+      .run();
+  }
 
   if (Array.isArray(body.tagIds)) {
     const rawIds = body.tagIds.map(Number).filter((n) => Number.isInteger(n));

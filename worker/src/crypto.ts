@@ -95,12 +95,13 @@ export async function verifyPassword(password: string, stored: string): Promise<
 export interface JwtPayload {
   userId: number;
   email: string;
+  tokenVersion: number;
   exp: number;
   iat: number;
 }
 
 export async function signJwt(
-  payload: { userId: number; email: string },
+  payload: { userId: number; email: string; tokenVersion: number },
   secret: string,
   ttlSeconds = 7 * 86400
 ): Promise<string> {
@@ -108,6 +109,7 @@ export async function signJwt(
   const fullPayload: JwtPayload = {
     userId: payload.userId,
     email: payload.email,
+    tokenVersion: payload.tokenVersion,
     iat: now,
     exp: now + ttlSeconds,
   };
@@ -129,7 +131,7 @@ export async function signJwt(
 export async function verifyJwt(
   token: string,
   secret: string
-): Promise<{ userId: number; email: string } | null> {
+): Promise<{ userId: number; tokenVersion: number } | null> {
   const parts = token.split(".");
   if (parts.length !== 3) return null;
 
@@ -166,7 +168,8 @@ export async function verifyJwt(
     const now = Math.floor(Date.now() / 1000);
     if (payload.exp <= now) return null;
 
-    return { userId: payload.userId, email: payload.email };
+    // Logins issued before tokenVersion existed count as version 0.
+    return { userId: payload.userId, tokenVersion: payload.tokenVersion ?? 0 };
   } catch {
     return null;
   }

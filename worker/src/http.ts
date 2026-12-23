@@ -128,5 +128,14 @@ export async function requireAuth(
   if (!token) return null;
   const secret = env.JWT_SECRET?.trim();
   if (!secret) return null;
-  return verifyJwt(token, secret);
+  const claims = await verifyJwt(token, secret);
+  if (!claims) return null;
+
+  const user = await env.DB.prepare(
+    `SELECT "email", "tokenVersion" FROM "User" WHERE "id" = ?`
+  )
+    .bind(claims.userId)
+    .first<{ email: string; tokenVersion: number }>();
+  if (!user || user.tokenVersion !== claims.tokenVersion) return null;
+  return { userId: claims.userId, email: user.email };
 }

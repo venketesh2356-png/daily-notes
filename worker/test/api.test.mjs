@@ -121,6 +121,40 @@ describe('login', () => {
     assert.equal(await login('brand-new-pass'), 200);
   });
 
+  test('changing the password ends other logins but not this one', async () => {
+    const user = await newUser();
+    const other = await api('POST', '/auth/login', {
+      body: { email: user.email, password: PASSWORD },
+    });
+    const status = async (token) => (await api('GET', '/notes', { token })).status;
+    assert.equal(await status(other.body.token), 200);
+
+    const change = await api('PATCH', '/auth/password', {
+      token: user.token,
+      body: { currentPassword: PASSWORD, newPassword: 'brand-new-pass' },
+    });
+    assert.equal(await status(change.body.token), 200);
+    assert.equal(await status(user.token), 401);
+    assert.equal(await status(other.body.token), 401);
+  });
+
+  test('logins issued before login versions existed keep working', async () => {
+    const user = await newUser();
+    const now = Math.floor(Date.now() / 1000);
+    const old = signToken(
+      { userId: user.user.id, email: user.email, iat: now, exp: now + 3600 },
+      server.jwtSecret
+    );
+    assert.equal((await api('GET', '/notes', { token: old })).status, 200);
+  });
+
+  test('a deleted account cannot keep using its login', async () => {
+    const { token } = await newUser();
+    const res = await api('DELETE', '/auth/account', { token, body: { password: PASSWORD } });
+    assert.equal(res.status, 200);
+    assert.equal((await api('GET', '/notes', { token })).status, 401);
+  });
+
   test('a recovery key resets the password once', async () => {
     const user = await newUser();
     const reset = () =>
@@ -128,6 +162,7 @@ describe('login', () => {
         body: { email: user.email, recoveryKey: user.recoveryKey, newPassword: 'recovered-pass' },
       });
     assert.equal((await reset()).status, 200);
+    assert.equal((await api('GET', '/notes', { token: user.token })).status, 401);
     const login = await api('POST', '/auth/login', {
       body: { email: user.email, password: 'recovered-pass' },
     });
@@ -230,6 +265,27 @@ describe('saving notes', () => {
     assert.equal(restored.status, 200);
     const saved = await api('GET', `/notes/${note.id}`, { token });
     assert.equal(saved.body.content, 'first draft');
+  });
+
+  test('locking a note removes its readable history', async () => {
+    const { token } = await newUser();
+    const locked = (n) => `<!--DAILY_NOTES_ENCRYPTED_V1-->\n{"ct":"${n}"}`;
+    const note = await newNote(token, { content: 'my secret diary' });
+    const other = await newNote(token, { content: 'unrelated' });
+    for (const id of [note.id, other.id]) {
+      await api('POST', `/notes/${id}/versions`, { token, body: {} });
+    }
+    const save = (content) => api('PATCH', `/notes/${note.id}`, { token, body: { content } });
+    const versions = async (id) =>
+      (await api('GET', `/notes/${id}/versions`, { token })).body.versions.map((v) => v.content);
+
+    await save(locked(1));
+    assert.deepEqual(await versions(note.id), []);
+    assert.deepEqual(await versions(other.id), ['unrelated']);
+
+    // Locked versions are safe to keep.
+    await save(locked(2));
+    assert.deepEqual(await versions(note.id), [locked(1)]);
   });
 
   test("another user cannot see, change, delete or share someone's note", async () => {

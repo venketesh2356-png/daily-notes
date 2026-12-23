@@ -45,6 +45,14 @@ npx wrangler deploy
 npx wrangler secret put JWT_SECRET
 ```
 
+For a database created before 2026-12-23, run this once before deploying:
+
+```bash
+npx wrangler d1 execute daily-notes-db --remote --file=migrations/2026-12-23-token-version.sql
+```
+
+`ADMIN_EMAILS` accounts skip storage limits. The app does not verify email addresses, so only list an email that already has an account.
+
 If you allow a new web address, add it to `CORS_ORIGINS` in `worker/wrangler.jsonc`.
 
 ---

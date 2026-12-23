@@ -280,8 +280,24 @@ export function downloadHtmlDocument(title: string, rawHtml: string): void {
   URL.revokeObjectURL(url);
 }
 
+// A blob: page runs as this app's origin, so opening untrusted HTML directly would
+// let its scripts read the login token. The sandboxed frame gives it its own origin.
+export function buildSandboxedPage(rawHtml: string): string {
+  const srcdoc = rawHtml.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+  return `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Saved HTML</title>
+<style>html,body{margin:0;height:100%}iframe{display:block;width:100%;height:100%;border:0;background:#fff}</style>
+</head>
+<body><iframe sandbox="allow-scripts allow-downloads allow-popups" srcdoc="${srcdoc}"></iframe></body>
+</html>`;
+}
+
 export function openHtmlInNewTab(rawHtml: string): void {
-  const blob = new Blob([rawHtml], { type: 'text/html;charset=utf-8' });
+  const blob = new Blob([buildSandboxedPage(rawHtml)], { type: 'text/html;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   window.open(url, '_blank', 'noopener,noreferrer');
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);

@@ -120,6 +120,8 @@ export default function LockNoteModal({
               inside your browser using AES-256-GCM. Your passphrase is never
               sent to our servers and <strong>cannot be recovered</strong> if
               forgotten.
+              {!isCurrentlyEncrypted &&
+                ' Locking also deletes the readable versions in this note’s history.'}
             </span>
           </div>
 

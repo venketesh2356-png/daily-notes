@@ -531,7 +531,10 @@ export default {
           .bind(userId, recoveryHash, now)
           .run();
 
-        const token = await signJwt({ userId, email }, getJwtSecret(env));
+        const token = await signJwt(
+          { userId, email, tokenVersion: 0 },
+          getJwtSecret(env)
+        );
         return json({ user: { id: userId, email }, token, recoveryKey }, 201, cors);
       }
 
@@ -559,17 +562,22 @@ export default {
         }
 
         const user = await env.DB.prepare(
-          `SELECT "id", "email", "password" FROM "User" WHERE "email" = ?`
+          `SELECT "id", "email", "password", "tokenVersion" FROM "User" WHERE "email" = ?`
         )
           .bind(email)
-          .first<{ id: number; email: string; password: string }>();
+          .first<{
+            id: number;
+            email: string;
+            password: string;
+            tokenVersion: number;
+          }>();
 
         if (!user || !(await verifyPassword(password, user.password))) {
           return json({ error: "Invalid email or password" }, 401, cors);
         }
 
         const token = await signJwt(
-          { userId: user.id, email: user.email },
+          { userId: user.id, email: user.email, tokenVersion: user.tokenVersion },
           getJwtSecret(env)
         );
         return json({ user: { id: user.id, email: user.email }, token }, 200, cors);
@@ -665,7 +673,9 @@ export default {
         const now = new Date().toISOString();
 
         await Promise.all([
-          env.DB.prepare(`UPDATE "User" SET "password" = ? WHERE "id" = ?`)
+          env.DB.prepare(
+            `UPDATE "User" SET "password" = ?, "tokenVersion" = "tokenVersion" + 1 WHERE "id" = ?`
+          )
             .bind(nextPasswordHash, user.id)
             .run(),
           env.DB.prepare(
@@ -933,10 +943,19 @@ export default {
         }
 
         const hashed = await hashPassword(newPassword);
-        await env.DB.prepare(`UPDATE "User" SET "password" = ? WHERE "id" = ?`)
+        const updated = await env.DB.prepare(
+          `UPDATE "User" SET "password" = ?, "tokenVersion" = "tokenVersion" + 1
+           WHERE "id" = ? RETURNING "tokenVersion"`
+        )
           .bind(hashed, userId)
-          .run();
-        return json({ updated: true }, 200, cors);
+          .first<{ tokenVersion: number }>();
+        if (!updated) return json({ error: "User not found" }, 401, cors);
+        // Every other login just ended; this device continues with a new token.
+        const token = await signJwt(
+          { userId, email: auth.email, tokenVersion: updated.tokenVersion },
+          getJwtSecret(env)
+        );
+        return json({ updated: true, token }, 200, cors);
       }
 
       if (method === "GET" && path === "/api/auth/recovery-key") {

@@ -105,11 +105,13 @@ export const authApi = {
   changePassword: async (
     currentPassword: string,
     newPassword: string
-  ): Promise<{ updated: boolean }> => {
-    const res = await client.patch<{ updated: boolean }>('/auth/password', {
-      currentPassword,
-      newPassword,
-    });
+  ): Promise<{ updated: boolean; token: string }> => {
+    const res = await client.patch<{ updated: boolean; token: string }>(
+      '/auth/password',
+      { currentPassword, newPassword }
+    );
+    // The server ends every earlier login, including the one just used.
+    localStorage.setItem('authToken', res.data.token);
     return res.data;
   },
 

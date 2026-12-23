@@ -110,7 +110,7 @@ export default function SettingsModal({
     setSavingPassword(true);
     try {
       await authApi.changePassword(currentPassword, newPassword);
-      toast.success('Password updated');
+      toast.success('Password updated. Other devices are signed out.');
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
