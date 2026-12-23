@@ -270,7 +270,7 @@ function VisualTableBlock({
                       type="button"
                       onClick={() => onRemoveColumn(block, cIdx)}
                       title="Remove column"
-                      className="opacity-0 group-hover/col:opacity-100 focus:opacity-100 absolute right-1 top-1/2 -translate-y-1/2 p-0.5 rounded text-zinc-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-opacity"
+                      className="opacity-0 touch:opacity-100 group-hover/col:opacity-100 focus:opacity-100 absolute right-1 top-1/2 -translate-y-1/2 p-0.5 rounded text-zinc-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-opacity"
                     >
                       <XIcon size={11} />
                     </button>
@@ -325,7 +325,7 @@ function VisualTableBlock({
                         type="button"
                         onClick={() => onRemoveRow(block, rIdx)}
                         title="Remove row"
-                        className="opacity-0 group-hover/row:opacity-100 focus:opacity-100 p-1 rounded text-zinc-400 hover:text-rose-500 transition-opacity"
+                        className="opacity-0 touch:opacity-100 group-hover/row:opacity-100 focus:opacity-100 p-1 rounded text-zinc-400 hover:text-rose-500 transition-opacity"
                       >
                         <XIcon size={11} />
                       </button>
@@ -861,7 +861,7 @@ export default function VisualBlockEditor({
               )}
               {/* Left Block Gutter */}
               {!readOnly && (
-                <div className="opacity-60 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 flex items-center gap-0.5 pt-1 shrink-0 transition-opacity">
+                <div className="opacity-60 sm:opacity-0 sm:touch:opacity-60 sm:group-hover:opacity-100 focus-within:opacity-100 flex items-center gap-0.5 pt-1 shrink-0 transition-opacity">
                   <button
                     type="button"
                     draggable
@@ -950,6 +950,8 @@ export default function VisualBlockEditor({
                   </button>
                   <button
                     type="button"
+                    // Keep the block focused, or a phone hides this before the tap counts.
+                    onMouseDown={(e) => e.preventDefault()}
                     onClick={() => deleteBlock(block.id)}
                     title="Delete block"
                     className="max-sm:invisible group-hover:visible group-focus-within:visible p-1 rounded text-zinc-400 hover:text-rose-500"

@@ -362,3 +362,19 @@ html.dark[data-surface="nord"] .dark\:bg-\[\#161922\] {
     font-size: 16px;
   }
 }
+
+/* iPhones ignore a date or time box's width and push its text to the top. */
+@supports (-webkit-touch-callout: none) {
+  input:is([type='date'], [type='time']) {
+    -webkit-appearance: none;
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
+  }
+
+  input:is([type='date'], [type='time'])::-webkit-date-and-time-value {
+    margin: 0;
+    text-align: left;
+  }
+}

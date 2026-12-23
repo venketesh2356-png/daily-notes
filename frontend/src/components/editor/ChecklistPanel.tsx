@@ -137,14 +137,18 @@ export default function ChecklistPanel({
                 value={item.text}
                 disabled={disabled}
                 onChange={(e) => handleTextChange(idx, e.target.value)}
-                className={`flex-1 bg-transparent text-xs focus:outline-none ${
+                className={`flex-1 min-w-0 bg-transparent text-xs focus:outline-none ${
                   item.completed
                     ? 'line-through text-zinc-400 dark:text-zinc-500'
                     : 'text-zinc-800 dark:text-zinc-200'
                 }`}
               />
               {!disabled && (
-                <div className="hidden group-hover:flex items-center gap-0.5 shrink-0">
+                <div
+                  // Keep the row focused, or a phone hides these before the tap counts.
+                  onMouseDown={(e) => e.preventDefault()}
+                  className="hidden group-focus-within:flex group-hover:flex touch:[&>button]:p-2 items-center gap-0.5 shrink-0"
+                >
                   <button
                     type="button"
                     onClick={() => handleMove(idx, -1)}

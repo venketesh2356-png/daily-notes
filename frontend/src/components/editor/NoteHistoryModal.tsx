@@ -576,7 +576,7 @@ export default function NoteHistoryModal({
                           }}
                           title="Delete snapshot"
                           aria-label="Delete snapshot"
-                          className="opacity-0 group-hover:opacity-100 focus:opacity-100 absolute top-2.5 right-2 p-1 rounded-md text-zinc-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-opacity"
+                          className="opacity-0 touch:opacity-100 group-hover:opacity-100 focus:opacity-100 absolute top-2.5 right-2 p-1 rounded-md text-zinc-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-opacity"
                         >
                           <TrashIcon size={12} />
                         </button>

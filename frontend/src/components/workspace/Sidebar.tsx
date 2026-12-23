@@ -461,7 +461,7 @@ export default function Sidebar({
                       onDeleteFolder(folder.id);
                     }}
                     title="Delete notebook"
-                    className="hidden group-hover:inline-flex p-1 ml-0.5 rounded text-zinc-400 hover:text-rose-500"
+                    className="hidden touch:inline-flex touch:p-2 group-hover:inline-flex p-1 ml-0.5 rounded text-zinc-400 hover:text-rose-500"
                   >
                     <TrashIcon size={12} />
                   </button>
@@ -580,7 +580,7 @@ export default function Sidebar({
                         onDeleteTag(tag.id);
                       }}
                       title="Delete tag"
-                      className="hidden group-hover:inline-flex p-1 ml-0.5 rounded text-zinc-400 hover:text-rose-500"
+                      className="hidden touch:inline-flex touch:p-2 group-hover:inline-flex p-1 ml-0.5 rounded text-zinc-400 hover:text-rose-500"
                     >
                       <TrashIcon size={12} />
                     </button>

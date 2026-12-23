@@ -1,6 +1,10 @@
+import plugin from 'tailwindcss/plugin';
+
 /** @type {import('tailwindcss').Config} */
 export default {
   darkMode: 'class',
+  // On a phone the first tap counts as hovering, so showing buttons on hover used up that tap.
+  future: { hoverOnlyWhenSupported: true },
   content: [
     "./index.html",
     "./src/**/*.{js,ts,jsx,tsx}",
@@ -50,5 +54,10 @@ export default {
       },
     },
   },
-  plugins: [],
+  plugins: [
+    // The opposite of the above: for buttons that a mouse shows on hover.
+    plugin(({ addVariant }) => {
+      addVariant('touch', '@media not all and (hover: hover) and (pointer: fine)');
+    }),
+  ],
 };

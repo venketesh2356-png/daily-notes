@@ -1202,6 +1202,9 @@ export default function App() {
   };
 
   const handleDeleteTag = async (id: number) => {
+    if (!window.confirm('Delete this tag? It will be removed from every note that has it.')) {
+      return;
+    }
     try {
       await tagsApi.deleteTag(id);
       if (activeView === 'tag' && activeTagId === id) {

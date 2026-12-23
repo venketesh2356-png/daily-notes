@@ -288,9 +288,9 @@ export default function NoteListPane({
             )}
           </div>
 
-          {/* Hover quick actions */}
+          {/* Quick actions: on hover with a mouse, always on a touch screen */}
           <div
-            className="hidden group-hover:flex items-center gap-0.5 bg-white/90 dark:bg-[#1a1d27]/95 rounded-md px-1 py-0.5 border border-zinc-200/80 dark:border-zinc-700/70 shadow-xs"
+            className="hidden touch:flex shrink-0 touch:[&>button]:p-2 group-hover:flex items-center gap-0.5 bg-white/90 dark:bg-[#1a1d27]/95 rounded-md px-1 py-0.5 border border-zinc-200/80 dark:border-zinc-700/70 shadow-xs"
             onClick={(e) => e.stopPropagation()}
           >
             {activeView === 'trash' ? (

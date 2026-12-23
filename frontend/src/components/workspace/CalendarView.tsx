@@ -205,7 +205,7 @@ export default function CalendarView({
                         onCreateNoteForDate(new Date(`${cell.key}T12:00:00`).toISOString());
                       }}
                       title="New note on this day"
-                      className="opacity-0 group-hover:opacity-100 p-0.5 rounded text-zinc-400 hover:text-indigo-600 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-opacity"
+                      className="opacity-0 touch:opacity-100 group-hover:opacity-100 p-0.5 rounded text-zinc-400 hover:text-indigo-600 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-opacity"
                     >
                       <PlusIcon size={12} />
                     </button>
