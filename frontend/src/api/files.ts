@@ -12,7 +12,12 @@ export interface CloudFile {
   contentType: string;
   sizeBytes: number;
   createdAt: string;
+  /** The lasting address, for notes and backups. It does not open the file by itself. */
   publicUrl: string;
+  /** Opens the file for a day or two. */
+  viewUrl: string;
+  /** Opens the file for a week, to send to someone. */
+  sendUrl: string;
 }
 
 export interface CloudFilesListResponse {

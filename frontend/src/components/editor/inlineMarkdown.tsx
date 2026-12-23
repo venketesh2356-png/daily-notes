@@ -1,6 +1,7 @@
 import { Fragment } from 'react';
 import type { ReactNode } from 'react';
 import { splitHighlightSegments } from '../../utils/keywordSearch';
+import { FileAnchor, FileImage } from '../ui/FileLinks';
 import { Link2Icon } from '../ui/Icons';
 
 export function renderHighlightedPlainText(
@@ -108,7 +109,7 @@ export function renderInline(
       const imgMatch = /^!\[([^\]]*)\]\(([^)]+)\)$/.exec(token);
       if (imgMatch && isSafeImageUrl(imgMatch[2])) {
         nodes.push(
-          <img
+          <FileImage
             key={key}
             src={imgMatch[2]}
             alt={imgMatch[1]}
@@ -122,14 +123,9 @@ export function renderInline(
       const linkMatch = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(token);
       if (linkMatch && isSafeUrl(linkMatch[2])) {
         nodes.push(
-          <a
-            key={key}
-            href={linkMatch[2]}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
+          <FileAnchor key={key} href={linkMatch[2]}>
             {renderInline(linkMatch[1], `${key}-lbl`, onOpenWikiLink, highlightQuery)}
-          </a>
+          </FileAnchor>
         );
       } else {
         nodes.push(token);

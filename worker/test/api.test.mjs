@@ -503,7 +503,8 @@ describe('saving notes', () => {
       return res.json();
     };
     const pathOf = (f) => f.publicUrl.split('/uploads/file/')[1];
-    const read = (path) => fetch(`${server.baseUrl}/uploads/file/${path}`);
+    const read = (path) =>
+      fetch(`${server.baseUrl}/uploads/file/${path}`, { headers: { Authorization: `Bearer ${a.token}` } });
     const old = await upload(a.token, 'first');
     const path = pathOf(old);
     const back = { 'X-Restore-Path': path, 'X-Created-At': '2025-01-02T03:04:05.000Z' };
@@ -528,6 +529,74 @@ describe('saving notes', () => {
       assert.match(pathOf(res), /^\d+\/\d{13}-[a-f0-9]+-a\.txt$/);
       assert.ok(Date.parse(res.createdAt) <= Date.now());
     }
+  });
+
+  test('an uploaded file opens only for its owner or with a link that still works', async () => {
+    const [a, b] = [await newUser(), await newUser()];
+    const upload = async (user) => {
+      const res = await fetch(`${server.baseUrl}/files/upload`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${user.token}`, 'Content-Type': 'text/plain', 'X-Filename': 'a.txt' },
+        body: `secret of ${user.user.id}`,
+      });
+      return res.json();
+    };
+    const [mine, other, theirs] = [await upload(a), await upload(a), await upload(b)];
+    const pathOf = (f) => f.publicUrl.split('/uploads/file/')[1];
+    const get = (url, token) =>
+      fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    const status = async (url, token) => (await get(url, token)).status;
+
+    // The saved address alone opens nothing, except for the owner.
+    const refused = await get(mine.publicUrl);
+    assert.equal(refused.status, 403);
+    assert.ok(!(await refused.text()).includes('secret'));
+    assert.equal(await status(mine.publicUrl, b.token), 403);
+    assert.equal(await status(mine.publicUrl, a.token), 200);
+
+    for (const url of [mine.viewUrl, mine.sendUrl]) {
+      const res = await get(url);
+      assert.equal(await res.text(), `secret of ${a.user.id}`);
+      assert.match(res.headers.get('cache-control'), /private/);
+    }
+    assert.equal(await status(`${mine.viewUrl}&download=1`), 200);
+
+    // A link is for one file and one time only.
+    const k = new URL(mine.viewUrl).searchParams.get('k');
+    const [seconds, signature] = k.split('.');
+    assert.equal(await status(`${other.publicUrl}?k=${k}`), 403);
+    for (const bad of [`${Number(seconds) + 1}.${signature}`, `1.${signature}`, `${seconds}.`, 'x', `${k}x`]) {
+      assert.equal(await status(`${mine.publicUrl}?k=${bad}`), 403, bad);
+    }
+    const sign = (time) => createHmac('sha256', server.jwtSecret)
+      .update(`file:${pathOf(mine)}:${time}`).digest('base64url');
+    const past = String(Math.floor(Date.now() / 1000) - 5);
+    assert.equal(await status(`${mine.publicUrl}?k=${past}.${sign(past)}`), 403);
+    assert.equal(await status(`${mine.publicUrl}?k=${seconds}.${sign(seconds)}`), 200);
+
+    // Links are only given out for your own files.
+    const asked = await api('POST', '/files/links', {
+      token: a.token, body: { paths: [pathOf(mine), pathOf(theirs), '../x', 5] },
+    });
+    assert.deepEqual(Object.keys(asked.body.links), [pathOf(mine)]);
+    assert.equal(await status(asked.body.links[pathOf(mine)]), 200);
+    assert.equal((await api('POST', '/files/links', { body: { paths: [pathOf(mine)] } })).status, 401);
+
+    // A shared note opens the files in it that belong to the person sharing.
+    const note = await newNote(a.token, {
+      content: `![x](${mine.publicUrl}) [y](${mine.publicUrl}?download=1) [z](${theirs.publicUrl})`,
+    });
+    const linksIn = (text) => [...text.matchAll(/\(([^)]+)\)/g)].map((m) => m[1]);
+    const open = await share(a.token, note.id);
+    const [x, y, z] = linksIn((await api('GET', `/public/share/${open.token}`)).body.note.content);
+    assert.equal(await status(x), 200);
+    assert.match((await get(y)).headers.get('content-disposition'), /attachment/);
+    assert.equal(z, theirs.publicUrl);
+    const locked = await share(a.token, note.id, { password: 'open-sesame', regenerate: true });
+    const unlocked = await api('POST', `/public/share/${locked.token}/unlock`, { body: { password: 'open-sesame' } });
+    assert.equal(await status(linksIn(unlocked.body.note.content)[0]), 200);
+    const saved = (await api('GET', `/notes/${note.id}`, { token: a.token })).body.content;
+    assert.ok(!saved.includes('?k='));
   });
 
   test('trash, restore and permanent delete', async () => {

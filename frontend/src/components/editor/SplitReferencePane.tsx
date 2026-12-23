@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { notesApi } from '../../api/notes';
+import { useFileLinks, withPicturesInside } from '../../hooks/useFileLinks';
 import type { Note } from '../../types';
 import {
   downloadHtmlDocument,
@@ -77,6 +78,7 @@ export default function SplitReferencePane({
   const isEncrypted = activeNote ? isEncryptedContent(activeNote.content) : false;
   const isStillChunked = activeNote ? isChunkedContent(activeNote.content) : false;
   const rawHtml = activeNote && isHtml ? extractRawHtml(activeNote.content) : '';
+  const { text: linkedHtml } = useFileLinks(rawHtml);
 
   const handleOpenWikiLink = (title: string) => {
     const key = title.trim().toLowerCase();
@@ -133,7 +135,7 @@ export default function SplitReferencePane({
           <>
             <button
               type="button"
-              onClick={() => openHtmlInNewTab(rawHtml)}
+              onClick={() => openHtmlInNewTab(linkedHtml)}
               title="Open HTML in new tab"
               className="p-1.5 rounded-md text-zinc-500 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 shrink-0"
             >
@@ -141,7 +143,11 @@ export default function SplitReferencePane({
             </button>
             <button
               type="button"
-              onClick={() => downloadHtmlDocument(activeNote.title, rawHtml)}
+              onClick={() =>
+                void withPicturesInside(rawHtml).then((html) =>
+                  downloadHtmlDocument(activeNote.title, html)
+                )
+              }
               title="Download .html"
               className="p-1.5 rounded-md text-zinc-500 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 shrink-0"
             >
@@ -219,7 +225,7 @@ export default function SplitReferencePane({
         ) : isHtml ? (
           <iframe
             title={activeNote.title || 'Reference HTML Document'}
-            srcDoc={rawHtml}
+            srcDoc={linkedHtml}
             sandbox="allow-scripts allow-downloads allow-popups"
             className="w-full h-full bg-white border-0"
           />

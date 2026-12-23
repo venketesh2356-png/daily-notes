@@ -35,6 +35,7 @@ import {
   UploadIcon,
   XIcon,
 } from '../ui/Icons';
+import { FileImage } from '../ui/FileLinks';
 import FormattedField from './FormattedField';
 
 interface VisualBlockOption {
@@ -1347,7 +1348,7 @@ export default function VisualBlockEditor({
                   <div className="my-1 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-[#141720] p-3">
                     {block.url ? (
                       <div className="space-y-2">
-                        <img
+                        <FileImage
                           src={block.url}
                           alt={block.text || 'Note attachment'}
                           className="max-h-96 rounded-lg border border-zinc-200/80 dark:border-zinc-800 object-contain"

@@ -57,6 +57,14 @@ import {
   type Repeat,
   type Series,
 } from "./repeat";
+import {
+  isFileLinkValid,
+  sendExpiry,
+  shareExpiry,
+  signFileLink,
+  signLinksInText,
+  viewExpiry,
+} from "./fileLinks";
 
 // Must match wrangler.jsonc, where the other schedule runs every minute.
 const HOURLY_CRON = "0 * * * *";
@@ -192,7 +200,13 @@ interface UserFileRow {
   createdAt: string;
 }
 
-function formatUserFile(row: UserFileRow, origin: string) {
+async function formatUserFile(row: UserFileRow, origin: string, env: WorkerEnv) {
+  const path = row.r2Key.slice("uploads/".length);
+  const secret = getJwtSecret(env);
+  const [viewUrl, sendUrl] = await Promise.all([
+    signFileLink(origin, path, viewExpiry(), secret),
+    signFileLink(origin, path, sendExpiry(), secret),
+  ]);
   return {
     id: row.id,
     name: row.name,
@@ -200,7 +214,12 @@ function formatUserFile(row: UserFileRow, origin: string) {
     contentType: row.contentType,
     sizeBytes: Number(row.sizeBytes ?? 0),
     createdAt: row.createdAt,
-    publicUrl: `${origin}/api/uploads/file/${row.r2Key.slice("uploads/".length)}`,
+    /** The lasting address, which notes and backups keep. It does not open the file. */
+    publicUrl: `${origin}/api/uploads/file/${path}`,
+    /** Opens the file for a day or two, for this person's own screens. */
+    viewUrl,
+    /** Opens the file for a week, to send to someone. */
+    sendUrl,
   };
 }
 
@@ -825,7 +844,7 @@ export default {
         return json({ reset: true, recoveryKey: nextRecoveryKey }, 200, cors);
       }
 
-      // Public R2 uploaded file serving (images/PDFs with immutable cache)
+      // Uploaded files: opened with a signed link, or by their owner
       const uploadFileMatch =
         /^\/api\/uploads\/file\/(\d+)\/([a-z0-9._-]{1,140})$/.exec(path);
       if (uploadFileMatch && method === "GET") {
@@ -837,6 +856,20 @@ export default {
         if (fname.includes("..")) {
           return json({ error: "Not found" }, 404, cors);
         }
+        const allowed =
+          (await isFileLinkValid(
+            `${uid}/${fname}`,
+            url.searchParams.get("k"),
+            getJwtSecret(env)
+          )) || String((await requireAuth(request, env))?.userId) === uid;
+        if (!allowed) {
+          return json(
+            { error: "This file is private, or the link to it has expired." },
+            403,
+            { ...cors, "Cache-Control": "no-store" }
+          );
+        }
+
         const r2Key = `uploads/${uid}/${fname}`;
         const obj = await env.STORAGE.get(r2Key);
         if (!obj) {
@@ -849,7 +882,7 @@ export default {
             status: 304,
             headers: {
               ETag: obj.httpEtag,
-              "Cache-Control": "public, max-age=31536000, immutable",
+              "Cache-Control": "private, max-age=86400",
               ...cors,
             },
           });
@@ -866,7 +899,8 @@ export default {
 
         const headers: Record<string, string> = {
           "Content-Type": contentType,
-          "Cache-Control": "public, max-age=31536000, immutable",
+          "Cache-Control": "private, max-age=86400",
+          "Referrer-Policy": "no-referrer",
           "X-Content-Type-Options": "nosniff",
           "Cross-Origin-Resource-Policy": "cross-origin",
           ...cors,
@@ -888,7 +922,7 @@ export default {
       if (publicShareMatch && method === "GET") {
         const token = publicShareMatch[1];
         const share = await env.DB.prepare(
-          `SELECT s."id", s."noteId", s."token", s."passwordHash", s."expiresAt", s."viewCount", s."createdAt",
+          `SELECT s."id", s."noteId", s."userId", s."token", s."passwordHash", s."expiresAt", s."viewCount", s."createdAt",
                   n."title", n."icon"
            FROM "NoteShare" s
            INNER JOIN "Note" n ON n."id" = s."noteId"
@@ -898,6 +932,7 @@ export default {
           .first<{
             id: number;
             noteId: number;
+            userId: number;
             token: string;
             passwordHash: string | null;
             expiresAt: string | null;
@@ -930,6 +965,13 @@ export default {
         if (!note) {
           return json({ error: "Shared note is no longer available" }, 404, cors);
         }
+        note.content = await signLinksInText(
+          note.content,
+          share.userId,
+          url.origin,
+          shareExpiry(share.expiresAt),
+          getJwtSecret(env)
+        );
 
         await env.DB.prepare(
           `UPDATE "NoteShare" SET "viewCount" = "viewCount" + 1 WHERE "id" = ?`
@@ -971,7 +1013,7 @@ export default {
         }
 
         const share = await env.DB.prepare(
-          `SELECT s."id", s."noteId", s."passwordHash", s."expiresAt", s."viewCount", s."createdAt"
+          `SELECT s."id", s."noteId", s."userId", s."passwordHash", s."expiresAt", s."viewCount", s."createdAt"
            FROM "NoteShare" s
            INNER JOIN "Note" n ON n."id" = s."noteId"
            WHERE s."token" = ? AND n."isTrashed" = 0`
@@ -980,6 +1022,7 @@ export default {
           .first<{
             id: number;
             noteId: number;
+            userId: number;
             passwordHash: string | null;
             expiresAt: string | null;
             viewCount: number;
@@ -1005,6 +1048,13 @@ export default {
         if (!note) {
           return json({ error: "Shared note is no longer available" }, 404, cors);
         }
+        note.content = await signLinksInText(
+          note.content,
+          share.userId,
+          url.origin,
+          shareExpiry(share.expiresAt),
+          getJwtSecret(env)
+        );
 
         await env.DB.prepare(
           `UPDATE "NoteShare" SET "viewCount" = "viewCount" + 1 WHERE "id" = ?`
@@ -2119,7 +2169,9 @@ export default {
 
         return json(
           {
-            files: rowsRes.results.map((r) => formatUserFile(r, url.origin)),
+            files: await Promise.all(
+              rowsRes.results.map((r) => formatUserFile(r, url.origin, env))
+            ),
             totalCount: Number(statsRow?.totalCount ?? 0),
             totalBytes: Number(statsRow?.totalBytes ?? 0),
             maxFileSizeBytes: userMaxFileBytes,
@@ -2127,6 +2179,20 @@ export default {
           200,
           cors
         );
+      }
+
+      // Links that open this person's files in notes
+      if (path === "/api/files/links" && method === "POST") {
+        const { paths } = await parseJsonBody<{ paths?: unknown }>(request);
+        const own = new RegExp(`^${userId}/[a-z0-9._-]{1,140}$`);
+        const expiresAt = viewExpiry();
+        const links: Record<string, string> = {};
+        for (const p of Array.isArray(paths) ? paths.slice(0, 200) : []) {
+          if (typeof p === "string" && own.test(p)) {
+            links[p] = await signFileLink(url.origin, p, expiresAt, getJwtSecret(env));
+          }
+        }
+        return json({ links, expiresAt }, 200, cors);
       }
 
       if (path === "/api/files/upload" && method === "POST") {
@@ -2254,7 +2320,7 @@ export default {
 
         const createdId = Number(insertRes.meta.last_row_id);
         return json(
-          formatUserFile(
+          await formatUserFile(
             {
               id: createdId,
               userId,
@@ -2265,7 +2331,8 @@ export default {
               sizeBytes: buf.byteLength,
               createdAt: now,
             },
-            url.origin
+            url.origin,
+            env
           ),
           201,
           cors
@@ -2305,9 +2372,10 @@ export default {
             .run();
 
           return json(
-            formatUserFile(
+            await formatUserFile(
               { ...existing, name: nextName, category: nextCategory },
-              url.origin
+              url.origin,
+              env
             ),
             200,
             cors

@@ -5,6 +5,7 @@ import {
   sharesApi,
   type PublicSharedNote,
 } from '../api/shares';
+import { withPicturesInside } from '../hooks/useFileLinks';
 import MarkdownPreview from '../components/editor/MarkdownPreview';
 import {
   CheckIcon,
@@ -301,7 +302,11 @@ export default function PublicSharePage({ token }: PublicSharePageProps) {
             </button>
             <button
               type="button"
-              onClick={() => downloadHtmlDocument(note.title, rawHtml)}
+              onClick={() =>
+                void withPicturesInside(rawHtml).then((html) =>
+                  downloadHtmlDocument(note.title, html)
+                )
+              }
               title="Download .html file"
               className="p-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800"
             >

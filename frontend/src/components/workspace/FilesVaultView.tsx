@@ -202,8 +202,8 @@ export default function FilesVaultView({ onSaveToNote }: FilesVaultViewProps) {
 
   const handleCopyUrl = async (file: CloudFile) => {
     try {
-      await navigator.clipboard.writeText(file.publicUrl);
-      toast.success('File link copied');
+      await navigator.clipboard.writeText(file.sendUrl);
+      toast.success('Link copied. Anyone who has it can open this file for 7 days.');
     } catch {
       toast.error('Failed to copy link');
     }
@@ -532,13 +532,13 @@ export default function FilesVaultView({ onSaveToNote }: FilesVaultViewProps) {
                     onClick={() =>
                       canPreview(file)
                         ? setPreviewFile(file)
-                        : window.open(`${file.publicUrl}?download=1`, '_blank', 'noopener,noreferrer')
+                        : window.open(`${file.viewUrl}&download=1`, '_blank', 'noopener,noreferrer')
                     }
                     className="h-36 w-full bg-zinc-50 dark:bg-[#0f1117] flex items-center justify-center overflow-hidden border-b border-zinc-100 dark:border-zinc-800/70 relative"
                   >
                     {isImg ? (
                       <img
-                        src={file.publicUrl}
+                        src={file.viewUrl}
                         alt={file.name}
                         loading="lazy"
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
@@ -589,7 +589,7 @@ export default function FilesVaultView({ onSaveToNote }: FilesVaultViewProps) {
                         <button
                           type="button"
                           onClick={() => void handleCopyUrl(file)}
-                          title="Copy file link"
+                          title="Copy a link that works for 7 days"
                           className="p-1.5 rounded-md text-zinc-500 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-zinc-100 dark:hover:bg-zinc-800"
                         >
                           <CopyIcon size={13} />
@@ -603,7 +603,7 @@ export default function FilesVaultView({ onSaveToNote }: FilesVaultViewProps) {
                           <FileTextIcon size={13} />
                         </button>
                         <a
-                          href={`${file.publicUrl}?download=1`}
+                          href={`${file.viewUrl}&download=1`}
                           target="_blank"
                           rel="noopener noreferrer"
                           title="Download file"
@@ -653,13 +653,13 @@ export default function FilesVaultView({ onSaveToNote }: FilesVaultViewProps) {
                       onClick={() =>
                         canPreview(file)
                           ? setPreviewFile(file)
-                          : window.open(`${file.publicUrl}?download=1`, '_blank', 'noopener,noreferrer')
+                          : window.open(`${file.viewUrl}&download=1`, '_blank', 'noopener,noreferrer')
                       }
                       className="w-9 h-9 rounded-lg overflow-hidden bg-zinc-100 dark:bg-[#0f1117] flex items-center justify-center shrink-0 border border-zinc-200/70 dark:border-zinc-700/70"
                     >
                       {isImg ? (
                         <img
-                          src={file.publicUrl}
+                          src={file.viewUrl}
                           alt={file.name}
                           loading="lazy"
                           className="w-full h-full object-cover"
@@ -698,7 +698,7 @@ export default function FilesVaultView({ onSaveToNote }: FilesVaultViewProps) {
                     <button
                       type="button"
                       onClick={() => void handleCopyUrl(file)}
-                      title="Copy file link"
+                      title="Copy a link that works for 7 days"
                       className="p-1.5 rounded-md text-zinc-500 hover:text-indigo-600 hover:bg-zinc-100 dark:hover:bg-zinc-800"
                     >
                       <CopyIcon size={14} />
@@ -712,7 +712,7 @@ export default function FilesVaultView({ onSaveToNote }: FilesVaultViewProps) {
                       <FileTextIcon size={14} />
                     </button>
                     <a
-                      href={`${file.publicUrl}?download=1`}
+                      href={`${file.viewUrl}&download=1`}
                       target="_blank"
                       rel="noopener noreferrer"
                       title="Download"
@@ -766,7 +766,7 @@ export default function FilesVaultView({ onSaveToNote }: FilesVaultViewProps) {
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 <a
-                  href={previewFile.publicUrl}
+                  href={previewFile.viewUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   title="Open in new tab"
@@ -775,7 +775,7 @@ export default function FilesVaultView({ onSaveToNote }: FilesVaultViewProps) {
                   <ExternalLinkIcon size={14} />
                 </a>
                 <a
-                  href={`${previewFile.publicUrl}?download=1`}
+                  href={`${previewFile.viewUrl}&download=1`}
                   target="_blank"
                   rel="noopener noreferrer"
                   title="Download"
@@ -796,13 +796,13 @@ export default function FilesVaultView({ onSaveToNote }: FilesVaultViewProps) {
             <div className="flex-1 min-h-0 bg-zinc-100 dark:bg-[#0b0d12] flex items-center justify-center overflow-auto">
               {isImageMime(previewFile.contentType) ? (
                 <img
-                  src={previewFile.publicUrl}
+                  src={previewFile.viewUrl}
                   alt={previewFile.name}
                   className="max-w-full max-h-full object-contain"
                 />
               ) : (
                 <iframe
-                  src={previewFile.publicUrl}
+                  src={previewFile.viewUrl}
                   title={previewFile.name}
                   className="w-full h-full border-0 bg-white"
                 />

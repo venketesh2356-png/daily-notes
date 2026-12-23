@@ -36,6 +36,7 @@ import {
   type SendNote,
 } from '../../utils/noteSaver';
 import { exportNoteToPdf } from '../../utils/pdfExport';
+import { withPicturesInside } from '../../hooks/useFileLinks';
 import { countKeywordOccurrences } from '../../utils/keywordSearch';
 import {
   dismissRolloverToday,
@@ -1480,12 +1481,14 @@ export default function NoteEditorPane({
               <button
                 type="button"
                 onClick={() =>
-                  exportNoteAsMarkdown({
-                    ...note,
-                    title: activeTitle,
-                    content: activeContent,
-                    checklistItems: activeChecklist,
-                  })
+                  void withPicturesInside(activeContent).then((content) =>
+                    exportNoteAsMarkdown({
+                      ...note,
+                      title: activeTitle,
+                      content,
+                      checklistItems: activeChecklist,
+                    })
+                  )
                 }
                 title="Export as Markdown (.md)"
                 className="p-1.5 rounded-md text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
@@ -1500,20 +1503,22 @@ export default function NoteEditorPane({
                     toast.error('Unlock this note before exporting to PDF.');
                     return;
                   }
-                  exportNoteToPdf({
-                    title: activeTitle || note.title,
-                    icon: note.icon,
-                    content: activeContent,
-                    folderName: note.folder?.name ?? null,
-                    noteDate: note.noteDate,
-                    tags: note.tags.map((nt) => nt.tag.name),
-                    checklistItems: activeChecklist,
-                    font: editorFont,
-                    fontSize: editorFontSize,
-                    lineHeight: editorLineHeight,
-                    accentColor,
-                    isHtmlDoc,
-                  });
+                  void withPicturesInside(activeContent).then((content) =>
+                    exportNoteToPdf({
+                      title: activeTitle || note.title,
+                      icon: note.icon,
+                      content,
+                      folderName: note.folder?.name ?? null,
+                      noteDate: note.noteDate,
+                      tags: note.tags.map((nt) => nt.tag.name),
+                      checklistItems: activeChecklist,
+                      font: editorFont,
+                      fontSize: editorFontSize,
+                      lineHeight: editorLineHeight,
+                      accentColor,
+                      isHtmlDoc,
+                    })
+                  );
                 }}
                 title={isLockedView ? 'Unlock note before PDF export' : 'Export clean PDF / Print'}
                 className={`p-1.5 rounded-md transition-colors ${

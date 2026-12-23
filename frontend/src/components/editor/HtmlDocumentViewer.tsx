@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useEscape } from '../../hooks/useEscape';
+import { useFileLinks, withPicturesInside } from '../../hooks/useFileLinks';
 import {
   downloadHtmlDocument,
   formatByteSize,
@@ -32,6 +33,7 @@ export default function HtmlDocumentViewer({
   onUpdateRawHtml,
   onConvertToEditableNote,
 }: HtmlDocumentViewerProps) {
+  const { text: linkedHtml } = useFileLinks(rawHtml);
   const [viewMode, setViewMode] = useState<'preview' | 'source'>('preview');
   const [fullscreen, setFullscreen] = useState(false);
   useEscape(() => setFullscreen(false), fullscreen);
@@ -102,7 +104,7 @@ export default function HtmlDocumentViewer({
 
         <button
           type="button"
-          onClick={() => openHtmlInNewTab(rawHtml)}
+          onClick={() => openHtmlInNewTab(linkedHtml)}
           title="Open in new tab"
           className="p-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800"
         >
@@ -111,7 +113,9 @@ export default function HtmlDocumentViewer({
 
         <button
           type="button"
-          onClick={() => downloadHtmlDocument(title, rawHtml)}
+          onClick={() =>
+            void withPicturesInside(rawHtml).then((html) => downloadHtmlDocument(title, html))
+          }
           title="Download .html file"
           className="p-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800"
         >
@@ -134,7 +138,7 @@ export default function HtmlDocumentViewer({
     viewMode === 'preview' ? (
       <div className="flex-1 min-h-0 bg-white">
         <iframe
-          srcDoc={rawHtml}
+          srcDoc={linkedHtml}
           sandbox="allow-scripts allow-downloads allow-popups"
           title={title || 'Saved HTML Document'}
           className="w-full h-full border-0 bg-white"
