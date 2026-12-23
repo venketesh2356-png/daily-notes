@@ -105,6 +105,8 @@ function calcStreak(completedDates: string[]): number {
   return streak;
 }
 
+const shorten = (text: string) => (text.length > 40 ? `${text.slice(0, 40)}…` : text);
+
 export default function TaskBoardView({ onSaveToNote }: TaskBoardViewProps) {
   const { sidebarCollapsed, toggleSidebar, setMobileSidebarOpen } = useUIStore();
   const [subTab, setSubTab] = useState<'kanban' | 'habits' | 'timeblocks'>('kanban');
@@ -170,8 +172,7 @@ export default function TaskBoardView({ onSaveToNote }: TaskBoardViewProps) {
     const index = tasks.findIndex((t) => t.id === task.id);
     const change = prepareLaterChange<KanbanTask[]>('kanban');
     setTasks((prev) => prev.filter((t) => t.id !== task.id));
-    const name = task.title.length > 40 ? `${task.title.slice(0, 40)}…` : task.title;
-    showUndoToast(`Deleted "${name}"`, () =>
+    showUndoToast(`Deleted "${shorten(task.title)}"`, () =>
       change((now) => putBack(now, task, index))
     );
   };
@@ -222,6 +223,15 @@ export default function TaskBoardView({ onSaveToNote }: TaskBoardViewProps) {
     setHabitName('');
   };
 
+  const deleteHabit = (habit: HabitItem) => {
+    const index = habits.findIndex((h) => h.id === habit.id);
+    const change = prepareLaterChange<HabitItem[]>('habits');
+    setHabits((prev) => prev.filter((h) => h.id !== habit.id));
+    showUndoToast(`Deleted "${shorten(habit.name)}" and its streak`, () =>
+      change((now) => putBack(now, habit, index))
+    );
+  };
+
   const toggleHabitDate = (habitId: string, dateKey: string) => {
     setHabits((prev) =>
       prev.map((h) => {
@@ -263,29 +273,42 @@ export default function TaskBoardView({ onSaveToNote }: TaskBoardViewProps) {
   const saveSlot = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingHour) return;
-    setTimeBlocksByDate((prev) => {
-      const currentDay = { ...(prev[selectedDate] || {}) };
-      if (!slotTitle.trim()) {
-        delete currentDay[editingHour];
-      } else {
-        currentDay[editingHour] = {
-          title: slotTitle.trim(),
-          category: slotCategory,
-        };
-      }
-      return { ...prev, [selectedDate]: currentDay };
-    });
+    if (!slotTitle.trim()) {
+      clearSlot(editingHour);
+      setEditingHour(null);
+      return;
+    }
+    setTimeBlocksByDate((prev) => ({
+      ...prev,
+      [selectedDate]: {
+        ...prev[selectedDate],
+        [editingHour]: { title: slotTitle.trim(), category: slotCategory },
+      },
+    }));
     setEditingHour(null);
     toast.success('Time block updated');
   };
 
   const clearSlot = (hour: string) => {
+    const date = selectedDate;
+    const entry = daySchedule[hour];
+    if (!entry) return;
+    const change = prepareLaterChange<TimeBlocksByDate>('timeblocks');
     setTimeBlocksByDate((prev) => {
       const currentDay = { ...(prev[selectedDate] || {}) };
       delete currentDay[hour];
       return { ...prev, [selectedDate]: currentDay };
     });
     if (editingHour === hour) setEditingHour(null);
+    showUndoToast(`Deleted "${shorten(entry.title)}" at ${hour}`, () =>
+      change((now) => {
+        if (now[date]?.[hour]) {
+          toast.error(`${hour} has a new block now, so the old one was not put back`);
+          return now;
+        }
+        return { ...now, [date]: { ...now[date], [hour]: entry } };
+      })
+    );
   };
 
   const exportTimeBlocksToNote = async () => {
@@ -677,9 +700,8 @@ export default function TaskBoardView({ onSaveToNote }: TaskBoardViewProps) {
                         <td className="px-3 py-3 text-right">
                           <button
                             type="button"
-                            onClick={() =>
-                              setHabits((prev) => prev.filter((x) => x.id !== h.id))
-                            }
+                            onClick={() => deleteHabit(h)}
+                            title="Delete habit"
                             className="text-zinc-400 hover:text-rose-500"
                           >
                             <TrashIcon size={13} />
@@ -802,6 +824,7 @@ export default function TaskBoardView({ onSaveToNote }: TaskBoardViewProps) {
                           e.stopPropagation();
                           clearSlot(hour);
                         }}
+                        title="Delete time block"
                         className="p-1 rounded text-zinc-400 hover:text-rose-500"
                       >
                         <TrashIcon size={12} />
